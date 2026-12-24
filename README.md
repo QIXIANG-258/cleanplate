@@ -6,7 +6,9 @@
 
 ![界面](samples/界面截图.png)
 
-`v0.03_2` · MIT 许可 · Python + PyTorch · 只监听 `127.0.0.1`
+`v0.03_2` · MIT 许可 · Python + PyTorch · 只监听 `127.0.0.1` · [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/QIXIANG-258/cleanplate/blob/main/colab/cleanplate_qxtime.ipynb)
+
+> **云端免装 GPU 版**：没有 NVIDIA 独显或想临时借用 Google Colab 免费 T4 GPU？直接点上方 **Open in Colab** 打开 [`colab/cleanplate_qxtime.ipynb`](colab/cleanplate_qxtime.ipynb) —— 通过 Colab 官方内核端口代理启动完整交互涂抹画布（零隧道违规风险），并支持 Google Drive 直存与无界面批量去水印。
 
 > **v0.03** 新增**智能选区**：磁性套索（`L`）、粗框自动收缩（`K`）、魔棒（`W`）——
 > 三种交互共用一个边缘检测内核，零依赖。核心思路是**把要补的面积掐到最小**：
