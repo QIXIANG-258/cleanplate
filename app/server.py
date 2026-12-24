@@ -161,7 +161,10 @@ def api_session_open(payload: dict):
         raise HTTPException(404, f"文件不存在：{path}")
     if path.suffix.lower() not in config.IMAGE_EXTS:
         raise HTTPException(400, f"不支持的图片格式：{path.suffix}")
-    s = manager.create_from_file(path)
+    try:
+        s = manager.create_from_file(path)
+    except (OSError, ValueError) as e:
+        raise HTTPException(400, f"无法读取图片：{e}") from e
     return {"ok": True, "session": s.state()}
 
 
@@ -170,7 +173,10 @@ async def api_session_upload(file: UploadFile = File(...)):
     data = await file.read()
     if not data:
         raise HTTPException(400, "空文件")
-    s = manager.create_from_bytes(data, file.filename or "untitled.png")
+    try:
+        s = manager.create_from_bytes(data, file.filename or "untitled.png")
+    except (OSError, ValueError) as e:
+        raise HTTPException(400, f"无法读取图片：{e}") from e
     return {"ok": True, "session": s.state()}
 
 
@@ -205,13 +211,28 @@ async def api_session_inpaint(
     mask_bytes = await mask.read()
     if not mask_bytes:
         raise HTTPException(400, "没有收到 mask")
+    if method not in ("lama", "cv2"):
+        raise HTTPException(400, f"不支持的修复方式：{method}（lama / cv2）")
 
-    alpha = mask_from_alpha(mask_bytes, (s.height, s.width))
+    try:
+        alpha = mask_from_alpha(mask_bytes, (s.height, s.width))
+    except (OSError, ValueError) as e:
+        raise HTTPException(400, f"mask 解析失败：{e}") from e
+
+    # 参数夹取：前端滑块本来就在范围内，这里防的是手搓请求。
+    # feather 过大时羽化会把改动外溢到选区外，grain 无上限会把补全区压成饱和噪点。
+    expand_v = min(config.EXPAND_MAX, max(0, int(expand)))
+    feather_v = min(config.FEATHER_MAX, max(0.0, float(feather)))
+    grain_v = min(config.GRAIN_MAX, max(0.0, float(grain)))
+    max_side_v = None
+    if max_side:
+        max_side_v = min(config.MAX_SIDE_MAX, max(config.MAX_SIDE_MIN, int(max_side)))
+
     try:
         result, elapsed = engine.inpaint(
-            s.current, alpha, expand=max(0, int(expand)),
-            max_side=max_side, feather=feather, method=method, tile=tile,
-            grain=max(0.0, float(grain)),
+            s.current, alpha, expand=expand_v,
+            max_side=max_side_v, feather=feather_v, method=method, tile=tile,
+            grain=grain_v,
         )
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
@@ -250,6 +271,8 @@ def api_session_save(sid: str, payload: dict | None = None):
     fmt = payload.get("format", config.DEFAULT_SAVE_FORMAT)
     try:
         dest = s.save(target=target, fmt=fmt)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
     except Exception as e:  # noqa: BLE001
         raise HTTPException(500, f"保存失败：{e}") from e
     return {"ok": True, "path": str(dest), "name": dest.name}

@@ -3,7 +3,7 @@
    ============================================================
 
    四套检查各自独立、都能单跑：
-     · scripts/selftest.py     后端引擎（34 项）—— 选区外 bit 级不变等硬约束
+     · scripts/selftest.py     后端引擎（45 项）—— 选区外 bit 级不变等硬约束
      · scripts/ui_probe.js     界面主流程（30 项）—— 涂抹/修复/撤销/保存
      · scripts/select_probe.js 智能选区（23 项）—— 套索/框选/魔棒
      · scripts/pick_probe.js   选片窗口（24 项）—— 缩略图网格/大图预览/键盘导航

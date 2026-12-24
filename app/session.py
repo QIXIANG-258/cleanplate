@@ -55,6 +55,9 @@ class Session:
     steps: list[Step] = field(default_factory=list)
     cursor: int = 0
     created: float = field(default_factory=time.time)
+    # 历史文件名用单调递增序号，**不能**用 len(steps)：
+    # 淘汰最老一步后下标会前移，按长度命名就会撞上仍在使用的文件。
+    seq: int = 1
 
     # -------------------------------------------------- 生命周期
 
@@ -69,6 +72,7 @@ class Session:
         first.write_bytes(encode_png(self.original))
         self.steps = [Step(index=0, file=first, label="原图")]
         self.cursor = 0
+        self.seq = 1
         self.current = self.original.copy()
         return self
 
@@ -81,7 +85,9 @@ class Session:
         self.steps = self.steps[: self.cursor + 1]
 
         idx = len(self.steps)
-        path = self.dir / f"{idx:04d}.png"
+        seq = self.seq
+        self.seq += 1
+        path = self.dir / f"{seq:04d}.png"
         path.write_bytes(encode_png(image_rgb))
         step = Step(index=idx, file=path, label=label, elapsed=elapsed)
         self.steps.append(step)
@@ -136,6 +142,10 @@ class Session:
         若目标文件已存在，会自动加序号，任何情况下都不会覆盖已有文件。
         """
         fmt = (fmt or "png").lower()
+        if fmt == "jpeg":
+            fmt = "jpg"
+        if fmt not in ("png", "jpg"):
+            raise ValueError(f"不支持的保存格式：{fmt}（只能是 png 或 jpg）")
         name = self.output_name(fmt)
 
         if target == "alongside" and self.source_path:

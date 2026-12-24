@@ -19,7 +19,7 @@ const http = require('http');
 const EDGE = process.env.EDGE || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const PORT = Number(process.env.CDP_PORT || 9393);
 const APP = process.env.APP_URL || 'http://127.0.0.1:8240';
-const IMG = process.env.TEST_IMG || 'D:\\IO_paint\\samples\\demo.jpg';
+const IMG = process.env.TEST_IMG || path.resolve(__dirname, '..', 'samples', 'demo.jpg');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

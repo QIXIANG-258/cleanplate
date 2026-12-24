@@ -156,6 +156,11 @@ class InpaintEngine:
         """
         t0 = time.time()
         h, w = image_rgb.shape[:2]
+        # LaMa 的 jit 模型会把输入 pad 到 8 的倍数再下采样，长边小于 16px 时
+        # padding 直接越界（实测 1×1 / 2×2 / 8×8 全崩，16×16 正常），
+        # 所以在这里挡一道，给前端一个能看懂的 400 而不是 500 堆栈。
+        if min(h, w) < config.MIN_REPAIR_SIDE:
+            raise ValueError(f"图片太小（{w}×{h}）：长边至少 {config.MIN_REPAIR_SIDE} px 才能修复")
 
         # 1) mask 二值化 / 膨胀
         mask = (mask_alpha > 8).astype(np.uint8) * 255

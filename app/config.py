@@ -98,6 +98,16 @@ DEFAULT_GRAIN = float(os.environ.get("IOPAINT_GRAIN", "0"))
 # 颗粒强度滑块的上限（前端用）
 GRAIN_MAX = float(os.environ.get("IOPAINT_GRAIN_MAX", "2.0"))
 
+# API 入口的参数硬上限。前端滑块本来就在这些范围内，这里是防止手搓请求把
+# feather 拧到 100（羽化会把改动外溢到选区外 ~300px）、grain 拧到 1000（整片饱和）。
+EXPAND_MAX = int(os.environ.get("IOPAINT_EXPAND_MAX", "64"))
+FEATHER_MAX = float(os.environ.get("IOPAINT_FEATHER_MAX", "8.0"))
+MAX_SIDE_MIN = int(os.environ.get("IOPAINT_MAX_SIDE_MIN", "256"))
+MAX_SIDE_MAX = int(os.environ.get("IOPAINT_MAX_SIDE_MAX", "8192"))
+
+# 长边小于这个值直接拒绝修复：LaMa 的 jit 模型会崩在 padding 上
+MIN_REPAIR_SIDE = 16
+
 # 设备：auto / cuda / cpu
 DEVICE = os.environ.get("IOPAINT_DEVICE", "auto")
 

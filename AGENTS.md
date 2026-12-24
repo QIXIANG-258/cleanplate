@@ -108,7 +108,7 @@ web/                    前端（原生 JS，没有构建步骤）
 
 scripts/
   run_all_checks.js     ★ 统一验收入口，改完代码跑这个
-  selftest.py           后端引擎自检（34 项）
+  selftest.py           后端引擎自检（45 项）
   ui_probe.js           界面主流程（30 项）
   select_probe.js       智能选区（23 项）
   pick_probe.js         选片窗口（24 项）
@@ -138,7 +138,7 @@ GET  /api/session/{sid}/image | original
 ## 测试：跑法与三个坑
 
 ```bat
-node scripts\run_all_checks.js              :: 四套全跑（111 项）
+node scripts\run_all_checks.js              :: 四套全跑（122 项）
 node scripts\run_all_checks.js --only=select  :: 只跑一套
 ```
 
@@ -196,9 +196,18 @@ node scripts/run_all_checks.js; kill %1
 前端画半透明琥珀色，后端读 alpha。这样天然带抗锯齿边缘，比二值 mask 效果好。
 `MASK_THRESHOLD = 8` 是判定阈值，`app/grain.py` 和 `engine.py` 必须保持一致。
 
+**没有透明通道的 mask 一律 400 拒绝**，不要恢复「兼容灰度图」那条分支：
+灰度图没有 alpha，拿 `L` 当 alpha 等于把白底（255）判成全图选区，
+一次点击就会静默重绘整张照片 —— 直接踩碎「选区外像素不变」这条线。
+
 ### 会话历史存服务端磁盘
 
 `.session/<id>/*.png`，前端只传 mask。避免每次编辑都上传几十 MB 的全分辨率图。
+
+**历史文件名必须用单调递增序号（`Session.seq`），不能用 `len(steps)`。**
+淘汰最老一步后下标会前移、文件名不动，再按长度命名就会覆盖仍在使用的
+`00NN.png`，导致两个步骤指向同一文件 —— 症状是修到十几次后 Ctrl+Z「按了没反应」。
+`selftest.py` 的「长历史」用例专门盯这个。
 
 ### 颗粒再注入默认关闭，且语义是「增益倍率」
 
@@ -375,7 +384,7 @@ git check-ignore -v --no-index samples/xxx.jpg   # 验证规则真的匹配
 
 - `main` 与远端同步，工作区干净
 - 最新 Release：`v0.03_2`
-- 111 项测试全绿（34 / 30 / 23 / 24）
+- 122 项测试全绿（45 / 30 / 23 / 24）
 - 已知遗留：
   - 大面积补全仍受 LaMa 能力边界限制（方向已转为缩小选区）
   - 权重托管方（`Sanster/models`）**没有 LICENSE 文件**，权重授权无明文。

@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import sys
 from pathlib import Path
@@ -94,6 +95,16 @@ def main() -> int:
     corner_max = max(alpha[0, 0], alpha[0, -1], alpha[-1, 0], alpha[-1, -1])
     check("四角未选中", corner_max == 0, f"corner={corner_max}")
 
+    # 没有 alpha 的 mask 必须直接拒绝：否则「白=255」会把整张照片判成选区，
+    # 静默重绘全图，红线当场破掉。
+    plain = io.BytesIO()
+    Image.fromarray(np.full((h // 2, w // 2, 3), 255, np.uint8), "RGB").save(plain, "PNG")
+    try:
+        mask_from_alpha(plain.getvalue(), (h, w))
+        check("无 alpha 的 mask 被拒绝", False, "没有抛异常")
+    except ValueError:
+        check("无 alpha 的 mask 被拒绝", True)
+
     # ---- 2. 用 OpenCV 快速模式跑一次修复（不需要模型）
     print("\n[2] 修复与合成（OpenCV 模式，不需要模型）")
     eng = InpaintEngine(device="cpu")
@@ -166,6 +177,15 @@ def main() -> int:
         check("空 mask 抛错", True)
         print(f"      提示信息：{e}")
 
+    # 极小图必须在进模型前被挡住（LaMa 的 padding 会直接崩，且错误信息不可读）
+    tiny = np.zeros((8, 8, 3), np.uint8)
+    tiny_mask = np.full((8, 8), 255, np.uint8)
+    try:
+        eng.inpaint(tiny, tiny_mask, method="lama")
+        check("极小图直接拒绝", False, "没有抛异常")
+    except ValueError as e:
+        check("极小图直接拒绝", "太小" in str(e), str(e))
+
     # ---- 4. 会话流程
     print("\n[4] 会话：新建 / 修复 / 撤销 / 重做 / 还原")
     mgr = SessionManager()
@@ -190,6 +210,31 @@ def main() -> int:
     check("还原后回到原图", np.array_equal(ses.current, ses.original))
     check("还原后不可撤销", not ses.state()["can_undo"])
 
+    # ---- 4b. 长历史：跨过撤销上限之后，历史文件名不能撞车
+    # 曾经用 len(steps) 当文件名：淘汰最老一步后下标重排、文件名不动，
+    # 下一次 push 会覆盖仍在使用的最新文件 → 连续撤销看不到变化。
+    print("\n[4b] 长历史（超过撤销上限）")
+    hist = mgr.create_from_bytes(buf.getvalue(), "history.png")
+    for i in range(config.UNDO_LIMIT + 8):
+        step_img = img.copy()
+        step_img[30 + i * 3: 48 + i * 3, 30:70] = (i * 9 % 255, 210, 70)  # 每步都不同
+        hist.push(step_img, label=f"第{i + 1}次", elapsed=0.0)
+    names = [s.file.name for s in hist.steps]
+    check("淘汰后文件名不重复", len(names) == len(set(names)), f"{names}")
+    check("历史步数不超过上限 + 1", len(hist.steps) == config.UNDO_LIMIT + 1,
+          f"{len(hist.steps)}")
+
+    seen = {hashlib.md5(hist.current_png()).hexdigest()}
+    strictly = True
+    while hist.undo():
+        digest = hashlib.md5(hist.current_png()).hexdigest()
+        if digest in seen:
+            strictly = False
+        seen.add(digest)
+    check("连续撤销每一步画面都变化", strictly, f"{len(seen)} 个不同画面 / {config.UNDO_LIMIT + 1} 步")
+    check("撤销到底回到原图", np.array_equal(hist.current, hist.original))
+    hist.dispose()
+
     # ---- 5. 保存
     print("\n[5] 保存（绝不覆盖）")
     ses.push(r2, label="去杂物", elapsed=0.0)
@@ -200,6 +245,13 @@ def main() -> int:
           f"{p1.name} / {p2.name}")
     p3 = ses.save(target="output", fmt="jpg")
     check("jpg 保存成功", p3.exists() and p3.suffix == ".jpg", str(p3))
+
+    # 保存格式必须是白名单：以前任意 format 都会落成 .jpg 文件里装 PNG 字节
+    try:
+        ses.save(target="output", fmt="gif")
+        check("非法保存格式被拒", False, "没有抛异常")
+    except ValueError:
+        check("非法保存格式被拒", True)
 
     back, _, _info, _ = load_image(p1)
     check("落盘后读回尺寸一致", back.shape == ses.current.shape)
@@ -216,8 +268,57 @@ def main() -> int:
     save_image(img, tmp_jpg, fmt="jpg", info={}, jpeg_quality=95)
     save_image(img, tmp_out, fmt="jpg", info={"exif": b""}, jpeg_quality=95)
     check("jpg 往返可读写", tmp_out.exists())
+
+    # 透明 PNG 保存必须把 alpha 带回去：以前只写 3 通道，透明区会变成黑底
+    tmp_rgba = config.OUTPUT_DIR / "_selftest_alpha.png"
+    fake_alpha = np.full(img.shape[:2], 128, np.uint8)
+    save_image(img, tmp_rgba, fmt="png", info={}, original_alpha=fake_alpha)
+    with Image.open(tmp_rgba) as im_out:
+        check("png 保存保留 alpha 通道", im_out.mode == "RGBA" and np.array(im_out)[0, 0, 3] == 128)
+    tmp_rgba.unlink(missing_ok=True)
+
+    # 调色板 + 透明色的 PNG（PS 导出的索引图很常见）读回时必须还带 alpha
+    tmp_pal = config.OUTPUT_DIR / "_selftest_pal.png"
+    pal = Image.fromarray(np.dstack([img, fake_alpha]), "RGBA").convert(
+        "P", palette=Image.Palette.ADAPTIVE, colors=64
+    )
+    pal.save(tmp_pal, transparency=0)
+    back_rgb, back_alpha, _info, _ = load_image(tmp_pal)
+    check("调色板透明 PNG 读回带 alpha",
+          back_alpha is not None and back_alpha.shape == back_rgb.shape[:2])
+    tmp_pal.unlink(missing_ok=True)
     tmp_jpg.unlink(missing_ok=True)
     tmp_out.unlink(missing_ok=True)
+
+    # ---- 7. 批量 CLI（--method cv2，不碰模型；以前参数名写错，整条命令必失败）
+    print("\n[7] 批量处理 CLI")
+    import shutil
+    import subprocess
+    import tempfile
+
+    root = Path(tempfile.mkdtemp(prefix="cleanplate_batch_"))
+    try:
+        src, out = root / "in", root / "out"
+        src.mkdir()
+        out.mkdir()
+        mask_png = root / "mask.png"
+        Image.fromarray(img, "RGB").save(src / "a.jpg", quality=90)
+        Image.fromarray(img, "RGB").save(src / "b.jpg", quality=90)
+        mask_png.write_bytes(
+            make_mask_rgba(img.shape[1], img.shape[0], (400, 220, 660, 350), scale=1.0)
+        )
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "start.py"), "batch",
+             "-i", str(src), "-m", str(mask_png), "-o", str(out), "--method", "cv2"],
+            cwd=str(ROOT), capture_output=True,
+        )
+        detail = proc.stderr.decode("utf-8", "replace")[-500:]
+        check("batch 退出码 0", proc.returncode == 0, detail)
+        made = sorted(p.name for p in out.iterdir())
+        check("batch 每张图都产出结果",
+              len(made) == 2 and all(n.endswith("_inpaint.png") for n in made), str(made))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
 
     print("\n" + "=" * 46)
     if fails:

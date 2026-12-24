@@ -126,7 +126,17 @@ def load_image(source: Path | bytes | bytearray) -> Tuple[np.ndarray, Optional[n
             rgba = np.array(im)
             alpha = rgba[:, :, 3]
             rgb = cv2.cvtColor(rgba, cv2.COLOR_RGBA2RGB)
-        elif im.mode in ("LA", "P"):
+        elif im.mode == "LA":
+            la = np.array(im)
+            alpha = la[:, :, 1]
+            rgb = np.repeat(la[:, :, 0:1], 3, axis=2)
+        elif im.mode == "P" and "transparency" in im.info:
+            # 调色板图带透明色（Photoshop 存出来的索引 PNG 很常见）：
+            # 直接 convert("RGB") 会把透明区变成实色，等于静默丢 alpha
+            rgba = np.array(im.convert("RGBA"))
+            alpha = rgba[:, :, 3]
+            rgb = cv2.cvtColor(rgba, cv2.COLOR_RGBA2RGB)
+        elif im.mode == "P":
             im = im.convert("RGB")
             rgb = np.array(im)
         else:
@@ -143,13 +153,19 @@ def mask_from_alpha(png_bytes: bytes, expected_hw: Tuple[int, int]) -> np.ndarra
     再缩放到原图尺寸即可 —— 天然带抗锯齿边缘，比二值 mask 效果好。
 
     expected_hw: (H, W) 目标尺寸。
+
+    没有 alpha 通道的图一律拒绝：灰度图当 mask 用会因「白=255」把整张照片
+    判成选区，等于静默重绘全图，违反「选区外像素不变」这条底线。
+    要表达选区，必须是自带透明度的 PNG（RGBA / LA / P+transparency）。
     """
     with Image.open(io.BytesIO(png_bytes)) as im:
-        if im.mode in ("RGBA", "LA"):
+        if im.mode in ("RGBA", "LA") or "transparency" in im.info:
             alpha = np.array(im.convert("RGBA"))[:, :, 3]
         else:
-            # 万一前端传的是灰度白底黑字 mask，也兼容一下
-            alpha = np.array(im.convert("L"))
+            raise ValueError(
+                f"mask 必须是带透明通道的 PNG（当前是 {im.mode}）："
+                "前端把选区存在 alpha 里，请不要另存成白底/黑底的图"
+            )
 
     h, w = expected_hw
     if alpha.shape[:2] != (h, w):
@@ -204,10 +220,18 @@ def save_image(
             save_kwargs["icc_profile"] = icc
         im.save(dest, format="JPEG", **save_kwargs)
     else:
+        bgr = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
+        if original_alpha is not None:
+            # 原图本来是透明 PNG 的话，把 alpha 原样带回去；否则 cv2 只写 3 通道，
+            # 保存出来的图会凭空多出一块黑底（或白底），属于静默丢数据。
+            a = original_alpha
+            if a.ndim == 3:
+                a = a[:, :, 0]
+            if a.shape[:2] != bgr.shape[:2]:
+                a = cv2.resize(a, (bgr.shape[1], bgr.shape[0]), interpolation=cv2.INTER_LINEAR)
+            bgr = cv2.merge([bgr, a.astype(np.uint8)])
         ok, buf = cv2.imencode(
-            ".png",
-            cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR),
-            [int(cv2.IMWRITE_PNG_COMPRESSION), 3],
+            ".png", bgr, [int(cv2.IMWRITE_PNG_COMPRESSION), 3]
         )
         if not ok:
             raise RuntimeError("PNG 编码失败")

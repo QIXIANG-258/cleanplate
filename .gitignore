@@ -64,3 +64,5 @@ docs/*_probe/
 # 不是项目示例图，绝不能被提交（仓库是公开的）。
 samples/图层*
 
+# harness 记忆/会话目录（本机自动化工具产物，非项目代码）
+.deepseek-harness/

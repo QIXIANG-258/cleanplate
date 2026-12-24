@@ -165,7 +165,8 @@ def cmd_batch(args: argparse.Namespace) -> int:
 
             # mask 可以是一张图（对所有图片生效），也可以是一个目录（按文件名一一对应）
             if mask_path.is_dir():
-                cand = [mask_path / f"{f.stem}{e}" for e in (".png", ".PNG", ".jpg")]
+                # 只认 PNG：JPEG 没有 alpha 通道，当 mask 用会被 mask_from_alpha 拒绝
+                cand = [mask_path / f"{f.stem}{e}" for e in (".png", ".PNG")]
                 cand = [c for c in cand if c.exists()]
                 if not cand:
                     logger.warning(f"[{i}/{len(files)}] 跳过 {f.name}：找不到同名 mask")
@@ -183,7 +184,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
             while dest.exists():
                 dest = out_dir / f"{f.stem}_inpaint_{n}.{args.format}"
                 n += 1
-            save_image(result, dest, fmt=args.format, info=info, alpha=alpha)
+            save_image(result, dest, fmt=args.format, info=info, original_alpha=alpha)
             logger.info(f"[{i}/{len(files)}] {f.name} -> {dest.name}  ({elapsed:.2f}s)")
             ok_count += 1
         except Exception as e:  # noqa: BLE001
