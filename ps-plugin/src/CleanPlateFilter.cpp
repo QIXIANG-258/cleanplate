@@ -56,21 +56,37 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
 }
 
 // ------------------------------------------------------------------ 32位坐标辅助
+// ⚠ 关键：Adobe SDK 2027 在 C++ 下把 VRect/VPoint 改成了带构造函数的 int32_rect(left,top,right,bottom) / int32_point(h,v)，
+// 与内存布局 (top,left,bottom,right) / (v,h) 顺序相反！一律用命名字段赋值，绝不用位置花括号初始化。
+
+static VRect MakeVRect(int32 top, int32 left, int32 bottom, int32 right) {
+    VRect r{};
+    r.top = top;
+    r.left = left;
+    r.bottom = bottom;
+    r.right = right;
+    return r;
+}
+
+static VPoint MakeVPoint(int32 v, int32 h) {
+    VPoint p{};
+    p.v = v;
+    p.h = h;
+    return p;
+}
 
 static VRect GetFilterRect32(FilterRecord* fr) {
     if (fr->bigDocumentData && fr->bigDocumentData->PluginUsing32BitCoordinates) {
         return fr->bigDocumentData->filterRect32;
     }
-    VRect r{fr->filterRect.top, fr->filterRect.left, fr->filterRect.bottom, fr->filterRect.right};
-    return r;
+    return MakeVRect(fr->filterRect.top, fr->filterRect.left, fr->filterRect.bottom, fr->filterRect.right);
 }
 
 static VPoint GetImageSize32(FilterRecord* fr) {
     if (fr->bigDocumentData && fr->bigDocumentData->PluginUsing32BitCoordinates) {
         return fr->bigDocumentData->imageSize32;
     }
-    VPoint p{fr->imageSize.v, fr->imageSize.h};
-    return p;
+    return MakeVPoint(fr->imageSize.v, fr->imageSize.h);
 }
 
 static void SetInRect32(FilterRecord* fr, const VRect& r) {
@@ -107,7 +123,7 @@ static void SetMaskRect32(FilterRecord* fr, const VRect& r) {
 }
 
 static void ClearRects(FilterRecord* fr) {
-    VRect z{0, 0, 0, 0};
+    VRect z = MakeVRect(0, 0, 0, 0);
     SetInRect32(fr, z);
     SetOutRect32(fr, z);
     SetMaskRect32(fr, z);
@@ -277,7 +293,7 @@ static void DoStart(FilterRecord* fr, int16* result) {
         fr->maskRate = (int32)1 << 16;
     }
 
-    VRect emptyRect{0, 0, 0, 0};
+    VRect emptyRect = MakeVRect(0, 0, 0, 0);
     SetOutRect32(fr, emptyRect);
     fr->outLoPlane = 0;
     fr->outHiPlane = 0;
@@ -287,7 +303,7 @@ static void DoStart(FilterRecord* fr, int16* result) {
         const int32 y1 = std::min<int32>(H, y0 + tileH);
         for (int32 x0 = 0; x0 < W; x0 += tileW) {
             const int32 x1 = std::min<int32>(W, x0 + tileW);
-            VRect tile{rect.top + y0, rect.left + x0, rect.top + y1, rect.left + x1};
+            VRect tile = MakeVRect(rect.top + y0, rect.left + x0, rect.top + y1, rect.left + x1);
 
             for (int16 plane = 0; plane < 3; ++plane) {
                 SetInRect32(fr, tile);
@@ -480,7 +496,7 @@ static void DoStart(FilterRecord* fr, int16* result) {
         const int32 y1 = std::min<int32>(H, y0 + outTileH);
         for (int32 x0 = 0; x0 < W; x0 += outTileW) {
             const int32 x1 = std::min<int32>(W, x0 + outTileW);
-            VRect tile{rect.top + y0, rect.left + x0, rect.top + y1, rect.left + x1};
+            VRect tile = MakeVRect(rect.top + y0, rect.left + x0, rect.top + y1, rect.left + x1);
 
             for (int16 plane = 0; plane < 3; ++plane) {
                 SetInRect32(fr, tile);
