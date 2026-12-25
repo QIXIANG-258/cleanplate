@@ -409,7 +409,8 @@ PsOpenResponse OpenPsJob(const PsOpenRequest& req) {
        << "\"changed_mask_path\":\"" << JsonEscape(WideToUtf8(req.changedMaskPath)) << "\","
        << "\"mask_path\":\"" << JsonEscape(WideToUtf8(req.maskPath)) << "\","
        << "\"icc_path\":\"" << JsonEscape(WideToUtf8(req.iccPath)) << "\","
-       << "\"doc_name\":\"" << JsonEscape(req.docNameUtf8) << "\""
+       << "\"doc_name\":\"" << JsonEscape(req.docNameUtf8) << "\","
+       << "\"new_layer_ready\":" << (req.newLayerReady ? "true" : "false")
        << "}";
 
     HttpResult r = HttpRequest(L"POST", L"/api/ps/open", js.str(), 60000);

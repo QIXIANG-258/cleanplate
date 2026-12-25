@@ -1,4 +1,4 @@
-﻿# CleanPlate Photoshop .8bf 插件构建与安装脚本
+﻿# CleanPlate Photoshop .8bf + .8li 插件构建与安装脚本
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File ps-plugin\build.ps1
 #   powershell -ExecutionPolicy Bypass -File ps-plugin\build.ps1 -Install
@@ -49,9 +49,11 @@ if (-not (Test-Path $vcvars)) {
 }
 Write-Host "[VS ] $vcvars"
 
-# 4. 生成批处理在 MSVC x64 环境下完成 rc + cl + link
+# 4. 生成批处理在 MSVC x64 环境下完成 CleanPlate.8bf 与 CleanPlateLayer.8li 编译
 $Out8bf = Join-Path $BuildDir "CleanPlate.8bf"
-$ResObj = Join-Path $BuildDir "CleanPlate.res"
+$Res8bf = Join-Path $BuildDir "CleanPlate.res"
+$Out8li = Join-Path $BuildDir "CleanPlateLayer.8li"
+$Res8li = Join-Path $BuildDir "CleanPlateLayer.res"
 $CmdFile = Join-Path $BuildDir "_do_build.cmd"
 
 $incPs = Join-Path $SdkRoot "photoshopapi"
@@ -63,26 +65,37 @@ $cmdLines = @(
     "call `"$vcvars`" >nul",
     "if errorlevel 1 exit /b 1",
     "cd /d `"$PSScriptRoot`"",
-    "rc /nologo /fo `"$ResObj`" `"CleanPlate.rc`"",
+    "rc /nologo /fo `"$Res8bf`" `"CleanPlate.rc`"",
     "if errorlevel 1 exit /b 1",
     "cl /nologo /std:c++17 /O2 /MT /EHsc /W3 /wd4828 /utf-8 /DNOMINMAX /DWIN32=1 /D_WINDOWS /D_USRDLL /DNDEBUG ^",
     "  /I`"$incPs`" /I`"$incPs2`" /I`"$incPica`" /I`"$Wv2Inc`" /I`"src`" ^",
     "  /Fo`"$BuildDir\\`" /Fd`"$BuildDir\\CleanPlate.pdb`" ^",
     "  src\CleanPlateFilter.cpp src\BackendClient.cpp src\WebViewModal.cpp ^",
     "  /link /DLL /MACHINE:X64 /DEF:`"CleanPlate.def`" /OUT:`"$Out8bf`" ^",
-    "  `"$ResObj`" `"$Wv2Lib`" winhttp.lib dwmapi.lib ole32.lib shell32.lib user32.lib gdi32.lib advapi32.lib shlwapi.lib version.lib",
+    "  `"$Res8bf`" `"$Wv2Lib`" winhttp.lib dwmapi.lib ole32.lib shell32.lib user32.lib gdi32.lib advapi32.lib shlwapi.lib version.lib",
+    "if errorlevel 1 exit /b 1",
+    "rc /nologo /fo `"$Res8li`" `"CleanPlateLayer.rc`"",
+    "if errorlevel 1 exit /b 1",
+    "cl /nologo /std:c++17 /O2 /MT /EHsc /W3 /wd4828 /utf-8 /DNOMINMAX /DWIN32=1 /D_WINDOWS /D_USRDLL /DNDEBUG ^",
+    "  /I`"$incPs`" /I`"$incPs2`" /I`"$incPica`" /I`"src`" ^",
+    "  /Fo`"$BuildDir\\`" /Fd`"$BuildDir\\CleanPlateLayer.pdb`" ^",
+    "  src\CleanPlateLayer.cpp ^",
+    "  /link /DLL /MACHINE:X64 /DEF:`"CleanPlateLayer.def`" /OUT:`"$Out8li`" ^",
+    "  `"$Res8li`" user32.lib",
     "exit /b %errorlevel%"
 )
 Set-Content -Path $CmdFile -Value $cmdLines -Encoding ASCII
 
-Write-Host "[BUILD] Compiling CleanPlate.8bf (x64 Release, static CRT + static WebView2Loader)..."
+Write-Host "[BUILD] Compiling CleanPlate.8bf + CleanPlateLayer.8li (x64 Release)..."
 cmd /c "`"$CmdFile`""
 if ($LASTEXITCODE -ne 0) {
     throw "编译失败，退出码 $LASTEXITCODE"
 }
 
-$fi = Get-Item $Out8bf
-Write-Host "[OK] Built: $($fi.FullName) ($([Math]::Round($fi.Length / 1KB, 1)) KB)"
+$fi1 = Get-Item $Out8bf
+$fi2 = Get-Item $Out8li
+Write-Host "[OK] Built: $($fi1.FullName) ($([Math]::Round($fi1.Length / 1KB, 1)) KB)"
+Write-Host "[OK] Built: $($fi2.FullName) ($([Math]::Round($fi2.Length / 1KB, 1)) KB)"
 
 # 5. 安装到 Photoshop Plug-Ins 目录（默认自动探测本机 Photoshop 安装路径）
 if ($Install) {
@@ -103,6 +116,7 @@ if ($Install) {
     $destDir = Join-Path $PsPlugInsDir "CleanPlate"
     New-Item -ItemType Directory -Force -Path $destDir | Out-Null
     Copy-Item -Force $Out8bf (Join-Path $destDir "CleanPlate.8bf")
+    Copy-Item -Force $Out8li (Join-Path $destDir "CleanPlateLayer.8li")
     # 写入 CleanPlate 根目录路径（UTF-8 无 BOM），便于插件免配置自动启动引擎
     [System.IO.File]::WriteAllText(
         (Join-Path $destDir "cleanplate_dir.txt"),

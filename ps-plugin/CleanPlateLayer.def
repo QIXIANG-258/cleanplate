@@ -1,0 +1,3 @@
+EXPORTS
+    AutoPluginMain
+    CleanPlateLayer_PostApply

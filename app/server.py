@@ -477,6 +477,7 @@ def api_ps_open(payload: dict):
     icc_raw = str(payload.get("icc_path") or "").strip()
     doc_name = str(payload.get("doc_name") or "Photoshop 图层").strip()
     job_id = str(payload.get("job_id") or "").strip() or None
+    new_layer_ready = bool(payload.get("new_layer_ready", False))
 
     try:
         job, ses = ps_jobs.open_job(
@@ -490,6 +491,7 @@ def api_ps_open(payload: dict):
             icc_path=Path(icc_raw) if icc_raw else None,
             doc_name=doc_name,
             job_id=job_id,
+            new_layer_ready=new_layer_ready,
         )
     except (FileNotFoundError, ValueError) as e:
         raise HTTPException(400, str(e)) from e
@@ -503,6 +505,7 @@ def api_ps_open(payload: dict):
         "job_id": job.job_id,
         "session_id": ses.id,
         "has_init_mask": job.init_mask_rgba is not None,
+        "new_layer_ready": job.new_layer_ready,
         "icc_name": job.icc_name,
         "ui_url": f"http://{config.HOST}:{config.PORT}/?ps_job={job.job_id}",
     }
@@ -530,9 +533,10 @@ def api_ps_init_mask(job_id: str):
 
 
 @app.post("/api/ps/{job_id}/commit")
-def api_ps_commit(job_id: str):
+def api_ps_commit(job_id: str, payload: dict | None = None):
+    output_mode = str((payload or {}).get("output_mode") or "new_layer").strip()
     try:
-        job = ps_jobs.commit(job_id)
+        job = ps_jobs.commit(job_id, output_mode=output_mode)
     except KeyError as e:
         raise HTTPException(404, str(e)) from e
     except Exception as e:  # noqa: BLE001
@@ -544,6 +548,7 @@ def api_ps_commit(job_id: str):
     return {
         "ok": True,
         "status": job.status,
+        "output_mode": job.output_mode,
         "changed_pixels": job.changed_pixels,
         "vram_released": freed,
     }

@@ -427,15 +427,21 @@ def main() -> int:
             rgb_path=in_rgb, mask_path=in_mask,
             out_rgb_path=out_rgb, changed_mask_path=out_mask,
             doc_name="PS测试图层",
+            new_layer_ready=True,
         )
         check("PS 任务创建成功且带入初始选区",
-              job.depth == 16 and job.init_mask_rgba is not None and jses.width == w)
+              job.depth == 16 and job.init_mask_rgba is not None and job.new_layer_ready and jses.width == w)
 
         ps_res, _ = eng.inpaint(jses.current, sel_m, expand=4, method="cv2")
         jses.push(ps_res, label="PS去杂物", elapsed=0.0)
-        done = ps_mgr.commit(job.job_id)
-        check("PS commit 写出结果与变动掩膜",
-              done.status == "applied" and out_rgb.exists() and out_mask.exists())
+        done = ps_mgr.commit(job.job_id, output_mode="new_layer")
+        meta_path = ps_root / "commit_meta.json"
+        import json as _json
+        cmeta = _json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+        check("PS commit 写出结果、变动掩膜与新建图层元数据",
+              done.status == "applied" and out_rgb.exists() and out_mask.exists()
+              and cmeta.get("output_mode") == "new_layer"
+              and cmeta.get("changed_pixels") == done.changed_pixels)
 
         got_rgb = np.frombuffer(out_rgb.read_bytes(), np.uint8).reshape((h, w, 3))
         got_chg = np.frombuffer(out_mask.read_bytes(), np.uint8).reshape((h, w))

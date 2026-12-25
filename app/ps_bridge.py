@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import io
+import json
 import threading
 import time
 import uuid
@@ -84,6 +85,8 @@ class PsJob:
     icc_name: str = "sRGB"
     need_icc_convert: bool = False
     init_mask_rgba: Optional[bytes] = None
+    new_layer_ready: bool = False
+    output_mode: str = "new_layer"
     status: str = "editing"              # editing | applied | cancelled
     changed_pixels: int = 0
     created: float = field(default_factory=time.time)
@@ -98,6 +101,8 @@ class PsJob:
             "doc_name": self.doc_name,
             "icc_name": self.icc_name,
             "has_init_mask": self.init_mask_rgba is not None,
+            "new_layer_ready": self.new_layer_ready,
+            "output_mode": self.output_mode,
             "status": self.status,
             "changed_pixels": self.changed_pixels,
             "session": session.state() if session else None,
@@ -125,6 +130,7 @@ class PsJobManager:
         icc_path: Optional[Path] = None,
         doc_name: str = "Photoshop 图层",
         job_id: Optional[str] = None,
+        new_layer_ready: bool = False,
     ) -> tuple[PsJob, Session]:
         if width < 1 or height < 1 or width > 30000 or height > 30000:
             raise ValueError(f"非法图层尺寸：{width}×{height}")
@@ -177,6 +183,7 @@ class PsJobManager:
             icc_name=icc_name,
             need_icc_convert=need_icc,
             init_mask_rgba=init_mask_rgba,
+            new_layer_ready=bool(new_layer_ready),
         )
         with self._lock:
             # 清理 2 小时以上未完成的遗留记录，防止长时间常驻内存泄漏
@@ -196,7 +203,7 @@ class PsJobManager:
         with self._lock:
             return self._jobs.get(job_id)
 
-    def commit(self, job_id: str) -> PsJob:
+    def commit(self, job_id: str, output_mode: str = "new_layer") -> PsJob:
         with self._lock:
             job = self._jobs.get(job_id)
         if job is None:
@@ -204,6 +211,8 @@ class PsJobManager:
         ses = self.sessions.get(job.session_id)
         if ses is None:
             raise KeyError("对应的编辑会话已关闭")
+
+        mode = output_mode if output_mode in ("new_layer", "current_layer") else "new_layer"
 
         # 精确计算变动掩膜：未变动像素严格保持 0，杜绝任何非选区像素漂移
         changed = np.any(ses.current != ses.original, axis=2)
@@ -223,14 +232,19 @@ class PsJobManager:
         job.out_rgb_path.parent.mkdir(parents=True, exist_ok=True)
         job.out_rgb_path.write_bytes(np.ascontiguousarray(out_doc_rgb, dtype=np.uint8).tobytes())
         job.changed_mask_path.write_bytes(np.ascontiguousarray(changed_u8, dtype=np.uint8).tobytes())
+        (job.out_rgb_path.parent / "commit_meta.json").write_text(
+            json.dumps({"output_mode": mode, "changed_pixels": changed_px}, ensure_ascii=False),
+            encoding="utf-8",
+        )
 
+        job.output_mode = mode
         job.changed_pixels = changed_px
         job.status = "applied"
         # 释放大图引用和会话磁盘缓存
         self.sessions.close(job.session_id)
         job.orig_doc_rgb = np.empty((0, 0, 3), dtype=np.uint8)
         job.init_mask_rgba = None
-        logger.info(f"PS 滤镜任务 {job_id} 已应用回 Photoshop（修改 {changed_px} px）")
+        logger.info(f"PS 滤镜任务 {job_id} 已应用回 Photoshop（mode={mode}，修改 {changed_px} px）")
         return job
 
     def cancel(self, job_id: str) -> Optional[PsJob]:

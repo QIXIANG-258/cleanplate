@@ -1,0 +1,68 @@
+{
+  "PiPLs": [
+    {
+      "Kind": "Actions",
+      "Name": "CleanPlateLayer",
+      "Category": "**Hidden**",
+      "Version": 1,
+      "SubVersion": 0,
+      "ComponentVersionShortNum": 27,
+      "ComponentVersionMinorRevNum": 0,
+      "ComponentVersionDotRevNum": 0,
+      "ComponentName": "CleanPlateLayer",
+      "CodeEntryPointWin64": "AutoPluginMain",
+      "EnableInfo": "true",
+      "Persistent": true,
+      "Messages": {
+        "NoStartupRequired": false,
+        "PurgeCache": false,
+        "NoShutdownRequired": false,
+        "AcceptProperty": true
+      },
+      "HasTerminology": {
+        "ClassID": "ClPa",
+        "EventID": "ClPa",
+        "ScopeString": "b9e4d1f6-7c28-4a3e-8f52-1d6a9c3e7b04"
+      },
+      "Terminology": {
+        "MajorVersion": 1,
+        "MinorVersion": 0,
+        "Language": 0,
+        "ScriptCode": 0,
+        "Suites": [
+          {
+            "SuiteName": "CleanPlateLayer",
+            "SuiteDescription": "CleanPlate non-destructive new layer helper",
+            "SuiteID": "ClPa",
+            "SuiteLevel": 1,
+            "SuiteVersion": 1,
+            "Events": [
+              {
+                "EventName": "CleanPlateLayer",
+                "EventDescription": "Create a new CleanPlate layer and apply retouch result",
+                "ClassID": "ClPa",
+                "EventType": "ClPa",
+                "ReplyType": "null",
+                "DirectParamType": "#ImR",
+                "DirectParamFlagBits": {
+                  "DirectParamOptional": true,
+                  "ListOfItems": false,
+                  "Enumerated": true,
+                  "ChangesState": true
+                },
+                "Parameters": [
+                  {
+                    "ParamName": "applyDir",
+                    "ParamKeyword": "cpAd",
+                    "ParamType": "TEXT",
+                    "ParamDescription": "Pending apply directory"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

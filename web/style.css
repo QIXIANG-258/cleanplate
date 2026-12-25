@@ -352,7 +352,7 @@ body.ps-mode #psParamsHost .ps-hide-in-dock{display:none !important}
 .ps-hist-item.future{opacity:.42}
 .ps-hist-meta{font-size:10px;color:var(--fg-mute);font-variant-numeric:tabular-nums}
 
-/* 底部固定执行 + 取消/应用栏 */
+/* 底部固定执行 + 输出目标 + 取消/应用栏 */
 .ps-footer{
   flex:0 0 auto;
   padding:11px 14px 13px;
@@ -361,6 +361,28 @@ body.ps-mode #psParamsHost .ps-hide-in-dock{display:none !important}
   display:flex;flex-direction:column;gap:8px;
 }
 .ps-run-btn{width:100%;justify-content:center;padding:10px 14px}
+.ps-out-row{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.ps-out-lbl{font-size:11px;color:var(--fg-mute);white-space:nowrap}
+.ps-seg{
+  display:grid;grid-template-columns:1fr 1fr;gap:2px;flex:1;
+  background:#19191f;border:1px solid var(--line);border-radius:7px;padding:2px;
+}
+.ps-seg-btn{
+  background:none;border:0;border-radius:5px;padding:5px 8px;
+  font:11.5px/1.1 inherit;color:var(--fg-dim);cursor:pointer;
+  transition:background .12s,color .12s;
+}
+.ps-seg-btn:hover:not(:disabled){color:var(--fg)}
+.ps-seg-btn.active{
+  background:rgba(59,130,246,.22);color:#93c5fd;font-weight:600;
+  box-shadow:inset 0 0 0 1px rgba(59,130,246,.42);
+}
+.ps-seg-btn:disabled{opacity:.42;cursor:not-allowed}
+.ps-out-tip{
+  font-size:10.5px;color:var(--fg-mute);text-align:right;margin-top:-3px;
+}
 .ps-footer-row{display:grid;grid-template-columns:76px 1fr;gap:8px}
 .ps-footer-row .btn-ghost{padding:9px 10px;text-align:center}
 

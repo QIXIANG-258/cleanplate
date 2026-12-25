@@ -35,7 +35,7 @@
           "WriteOutsideSelection": false,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": true
+          "DontCopySourceToDestination": false
         },
         {
           "InputHandling": "InStraightData",
@@ -43,7 +43,7 @@
           "WriteOutsideSelection": true,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": true
+          "DontCopySourceToDestination": false
         },
         {
           "InputHandling": "InStraightData",
@@ -51,7 +51,7 @@
           "WriteOutsideSelection": false,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": true
+          "DontCopySourceToDestination": false
         },
         {
           "InputHandling": "InCantFilter",
@@ -59,7 +59,7 @@
           "WriteOutsideSelection": false,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": true
+          "DontCopySourceToDestination": false
         },
         {
           "InputHandling": "InCantFilter",
@@ -67,7 +67,7 @@
           "WriteOutsideSelection": true,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": true
+          "DontCopySourceToDestination": false
         },
         {
           "InputHandling": "InStraightData",
@@ -75,7 +75,7 @@
           "WriteOutsideSelection": false,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": true
+          "DontCopySourceToDestination": false
         },
         {
           "InputHandling": "InStraightData",
@@ -83,9 +83,59 @@
           "WriteOutsideSelection": true,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": true
+          "DontCopySourceToDestination": false
         }
-      ]
+      ],
+      "HasTerminology": {
+        "ClassID": "ClPl",
+        "EventID": "ClPl",
+        "ScopeString": "a7f3c8e2-4b19-4d5a-9c61-2e8f0a4b5d17"
+      },
+      "Terminology": {
+        "MajorVersion": 1,
+        "MinorVersion": 0,
+        "Language": 0,
+        "ScriptCode": 0,
+        "Suites": [
+          {
+            "SuiteName": "CleanPlate",
+            "SuiteDescription": "CleanPlate local AI object removal filter",
+            "SuiteID": "ClPl",
+            "SuiteLevel": 1,
+            "SuiteVersion": 1,
+            "Events": [
+              {
+                "EventName": "CleanPlate",
+                "EventDescription": "Remove unwanted objects with local AI",
+                "ClassID": "ClPl",
+                "EventType": "ClPl",
+                "ReplyType": "null",
+                "DirectParamType": "#ImR",
+                "DirectParamFlagBits": {
+                  "DirectParamOptional": true,
+                  "ListOfItems": false,
+                  "Enumerated": true,
+                  "ChangesState": true
+                },
+                "Parameters": [
+                  {
+                    "ParamName": "applyDir",
+                    "ParamKeyword": "cpAd",
+                    "ParamType": "TEXT",
+                    "ParamDescription": "Silent apply directory"
+                  },
+                  {
+                    "ParamName": "pendingDir",
+                    "ParamKeyword": "cpPd",
+                    "ParamType": "TEXT",
+                    "ParamDescription": "Pending new layer directory"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

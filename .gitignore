@@ -68,7 +68,8 @@ samples/图层*
 # 第三方闭源 SDK（Adobe Photoshop C++ SDK 等，仅供本机编译 .8bf，绝不进公开仓库）
 third_party/
 
-# PS .8bf 插件编译产物与临时目录
+# PS .8bf / .8li 插件编译产物与临时目录
 ps-plugin/build/
 ps-plugin/packages/
 *.8bf
+*.8li

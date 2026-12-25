@@ -52,7 +52,8 @@ const S = {
   selSnapRadius: 14,    // 吸附半径（屏幕像素）：已按缩放换算到代价图
   selTolerance: 28,     // 魔棒容差 0~120
   selReqToken: 0,       // 防止异步选区请求乱序写回已清空的 mask
-  psJob: null,          // Photoshop .8bf 插件模式：{ jobId, depth, iccName }
+  psJob: null,          // Photoshop .8bf 插件模式：{ jobId, depth, iccName, newLayerReady }
+  psOutputMode: 'new_layer', // 'new_layer' | 'current_layer'
 };
 
 const MASK_MAX_SIDE = 3072;   // mask 画布长边上限，兼顾精度与内存
@@ -1791,6 +1792,26 @@ function notifyPsHost(action) {
   } catch { /* 非 WebView2 调试环境 */ }
 }
 
+function syncPsOutputMode() {
+  const ready = !!(S.psJob && S.psJob.newLayerReady);
+  if (!ready && S.psOutputMode === 'new_layer') {
+    S.psOutputMode = 'current_layer';
+  }
+  const btnNew = $('btnPsOutNew');
+  const btnCur = $('btnPsOutCur');
+  const tip = $('psOutTip');
+  if (btnNew) {
+    btnNew.disabled = !ready;
+    btnNew.classList.toggle('active', S.psOutputMode === 'new_layer' && ready);
+  }
+  if (btnCur) {
+    btnCur.classList.toggle('active', S.psOutputMode === 'current_layer' || !ready);
+  }
+  if (tip) {
+    tip.hidden = ready;
+  }
+}
+
 async function psApply() {
   if (!S.psJob || S.busy) return;
   if (S.session && S.session.cursor === 0 && hasMaskPaint()) {
@@ -1801,10 +1822,15 @@ async function psApply() {
     await psCancel();
     return;
   }
+  const effectiveMode = (S.psJob.newLayerReady && S.psOutputMode === 'new_layer') ? 'new_layer' : 'current_layer';
   S.busy = true;
-  loading(true, '正在写回 Photoshop 图层…');
+  loading(true, effectiveMode === 'new_layer' ? '正在新建 CleanPlate 图层…' : '正在写回 Photoshop 图层…');
   try {
-    await api(`/api/ps/${encodeURIComponent(S.psJob.jobId)}/commit`, { method: 'POST' });
+    await api(`/api/ps/${encodeURIComponent(S.psJob.jobId)}/commit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ output_mode: effectiveMode }),
+    });
     notifyPsHost('apply');
   } catch (e) {
     S.busy = false;
@@ -1895,6 +1921,20 @@ function dockPsInspector() {
   $('btnZoomIn').onclick = () => zoomAt(cssW / 2, cssH / 2, 1.25);
   $('btnZoomOut').onclick = () => zoomAt(cssW / 2, cssH / 2, 0.8);
 
+  // 输出目标图层切换（默认新建图层，记住用户偏好）
+  try {
+    const saved = localStorage.getItem('cleanplate_ps_output_mode');
+    if (saved === 'new_layer' || saved === 'current_layer') S.psOutputMode = saved;
+  } catch { /* 忽略隐私模式 */ }
+  document.querySelectorAll('#psOutSeg .ps-seg-btn').forEach((btn) => {
+    btn.onclick = () => {
+      if (btn.disabled) return;
+      S.psOutputMode = btn.dataset.out === 'current_layer' ? 'current_layer' : 'new_layer';
+      try { localStorage.setItem('cleanplate_ps_output_mode', S.psOutputMode); } catch { /* ignore */ }
+      syncPsOutputMode();
+    };
+  });
+
   // 底部停靠按钮
   $('btnPsRun').onclick = runInpaint;
   $('btnPsCancelDock').onclick = psCancel;
@@ -1912,7 +1952,13 @@ async function initPsJob(jobId) {
   loading(true, '正在载入 Photoshop 图层…');
   try {
     const j = await api(`/api/ps/${encodeURIComponent(jobId)}`);
-    S.psJob = { jobId: j.job_id, depth: j.depth, iccName: j.icc_name };
+    S.psJob = {
+      jobId: j.job_id,
+      depth: j.depth,
+      iccName: j.icc_name,
+      newLayerReady: !!j.new_layer_ready,
+    };
+    syncPsOutputMode();
     await adoptSession(j.session);
     $('fdim').textContent = `${j.width} × ${j.height} · ${j.depth}-bit · ${j.icc_name}`;
     if (j.has_init_mask) {

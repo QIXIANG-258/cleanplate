@@ -194,6 +194,14 @@
       <span class="go-label">执行修复</span>
       <kbd>Enter</kbd>
     </button>
+    <div class="ps-out-row" id="psOutRow">
+      <span class="ps-out-lbl">输出到</span>
+      <div class="ps-seg" id="psOutSeg" role="radiogroup" aria-label="输出目标图层">
+        <button type="button" class="ps-seg-btn active" data-out="new_layer" id="btnPsOutNew" title="在原图层上方新建名为 CleanPlate 的非破坏性图层">新建图层</button>
+        <button type="button" class="ps-seg-btn" data-out="current_layer" id="btnPsOutCur" title="直接覆盖写回当前活动图层">覆盖当前</button>
+      </div>
+    </div>
+    <div class="ps-out-tip" id="psOutTip" hidden>重启 Photoshop 一次即可启用新建图层</div>
     <div class="ps-footer-row">
       <button type="button" class="btn-ghost" id="btnPsCancelDock">取消</button>
       <button type="button" class="btn-apply" id="btnPsApplyDock">
@@ -249,7 +257,7 @@
     <div class="pop-title">智能选区</div>
     <label class="field row">
       <input type="checkbox" id="chkSam" checked>
-      <span>SAM 2.1 语义分割（点选 &amp; 框选精准贴边）<span class="fnote" id="samStatusNote"></span></span>
+      <span>SAM 2.1 语义分割（点选 &amp; 框选贴边）<span class="fnote" id="samStatusNote"></span></span>
     </label>
     <label class="field">
       <span>吸附半径 <b id="lblSnap">14</b> px<span class="fnote">套索贴边</span></span>
@@ -260,7 +268,7 @@
       <input type="range" id="rngTol" min="4" max="120" value="28" step="2">
     </label>
     <div class="pop-hint">
-      <b>AI点选</b>：点物体即选 · <kbd>Alt</kbd>+点排除 · <kbd>Shift</kbd>+点另选一个<br>
+      <b>AI点选</b>：点物体即选 · <kbd>Alt</kbd>+点排除 · <kbd>Shift</kbd>+点加选<br>
       <b>套索</b>：贴边拖动，自动寻路闭合<br>
       <b>框选</b>：粗略框一块，松手自动收缩到物体<br>
       <b>魔棒</b>：点一下选中颜色相近的一片

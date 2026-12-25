@@ -20,6 +20,7 @@ struct PsOpenRequest {
     std::wstring outRgbPath;
     std::wstring changedMaskPath;
     std::string docNameUtf8;
+    bool newLayerReady = false;
 };
 
 struct PsOpenResponse {
