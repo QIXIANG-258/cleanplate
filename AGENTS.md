@@ -95,12 +95,18 @@ app/                    后端（无前端依赖，纯推理 + HTTP）
   lama.py               LaMa 权重下载（多源 + MD5 校验）+ 模型加载 + 前向推理
   select.py             第一层后端选区：MBD 显著性 + Lab GrabCut + 引导滤波、CIE Lab ΔE 魔棒
   sam2.py               第二层可选语义选区：SAM 2.1 Hiera Tiny（零 torchvision、特征缓存、纯度打分）
-  powerpaint.py         第二层可选扩散去杂物：PowerPaint-V1（惰性加载、bf16 / NaN 保护、混合与纯扩散）
+  powerpaint.py         第二层可选扩散去杂物：PowerPaint-V1（惰性加载、bf16 / NaN 保护、混合与纯扩散、显存卸载）
+  ps_bridge.py          Photoshop .8bf 滤镜桥接（8/16 位、ICC 往返转换、变动掩膜输出）
   engine.py             推理编排：设备选择、显存保护、分区大上下文、接缝色差扩散、严格向内羽化合成
   grain.py              颗粒再注入（默认关闭，详见下文）
   imaging.py            图像工具：归一化、5-smooth FFT 补边、线性 mask 解析、读写
   session.py            编辑会话：原图 / 当前图 / 撤销历史（存磁盘）
   server.py             FastAPI 路由 + 静态文件
+
+ps-plugin/              Photoshop 原生 .8bf 滤镜源码（C++17 + WebView2，SDK 放 gitignore 的 third_party/）
+  PiPLs.json            JSON PiPL 声明（Category=CleanPlate，支持 8/16 位 RGB 与智能滤镜）
+  build.ps1             MSVC x64 一键编译与安装脚本（-Install 自动装入本机 PS Plug-Ins）
+  src/                  CleanPlateFilter.cpp / BackendClient.* / WebViewModal.*
 
 web/                    前端（原生 JS，没有构建步骤）
   index.html            单页
@@ -110,7 +116,7 @@ web/                    前端（原生 JS，没有构建步骤）
 
 scripts/
   run_all_checks.js     ★ 统一验收入口，改完代码跑这个
-  selftest.py           后端引擎与选区自检（56 项）
+  selftest.py           后端引擎、选区与 PS 桥接自检（61 项）
   ui_probe.js           界面主流程与三档设置（32 项）
   select_probe.js       智能选区与 AI点选（27 项）
   pick_probe.js         选片窗口与目录浏览（30 项）
@@ -143,7 +149,7 @@ GET  /api/session/{sid}/image | original
 ## 测试：跑法与三个坑
 
 ```bat
-node scripts\run_all_checks.js              :: 四套全跑（145 项）
+node scripts\run_all_checks.js              :: 四套全跑（150 项）
 node scripts\run_all_checks.js --only=select  :: 只跑一套
 ```
 
@@ -380,7 +386,7 @@ git check-ignore -v --no-index samples/xxx.jpg   # 验证规则真的匹配
 
 - `main` 与远端同步，工作区干净
 - 当前版本：`v0.04`
-- 145 项测试全绿（56 / 32 / 27 / 30）
+- 150 项测试全绿（61 / 32 / 27 / 30）
 - 核心能力：
   - 第一层（纯算法）：MBD+Lab GrabCut 框选、CIE Lab ΔE 魔棒、彩色 Livewire 套索、大上下文分区 LaMa、5-smooth FFT 补边、接缝色差扩散、严格向内羽化
   - 第二层（可选按需下载）：SAM 2.1 Hiera Tiny 语义点选/框选 + PowerPaint-V1 混合/纯扩散两档（与 LaMa 构成设置内三档切换）

@@ -81,6 +81,24 @@ class PowerPaintEngine:
     def model_ready(self) -> bool:
         return self._pipe is not None
 
+    def unload(self) -> bool:
+        """卸载 PowerPaint 释放约 2.5 GB 显存（供 PS 插件会话结束后归还显存给 Photoshop）。"""
+        with self._lock:
+            if self._pipe is None:
+                return False
+            self._pipe = None
+        try:
+            import gc
+            import torch
+
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:  # noqa: BLE001
+            pass
+        logger.info("PowerPaint-V1 已卸载并归还显存")
+        return True
+
     def status(self) -> dict:
         return {
             "supported": self._supported,

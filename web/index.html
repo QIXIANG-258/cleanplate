@@ -14,6 +14,7 @@
   <div class="brand">
     <span class="dot"></span>
     <span class="brand-name">CleanPlate</span>
+    <span class="ps-badge" id="psBadge" hidden>PS 滤镜</span>
   </div>
   <div class="filemeta" id="filemeta">
     <span class="fname" id="fname">未打开图片</span>
@@ -145,6 +146,12 @@
   <button class="btn-go" id="btnRun">
     <span class="go-label">修复</span>
     <kbd>Enter</kbd>
+  </button>
+  <span class="ab-sep" id="psSep" hidden></span>
+  <button class="btn-ghost" id="btnPsCancel" hidden title="放弃修改并返回 Photoshop">取消</button>
+  <button class="btn-apply" id="btnPsApply" hidden title="把当前结果写回 Photoshop 图层 (Ctrl+Enter)">
+    <span>应用回 PS</span>
+    <kbd>Ctrl+↵</kbd>
   </button>
 </footer>
 

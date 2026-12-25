@@ -64,3 +64,11 @@ samples/图层*
 
 # harness 记忆/会话目录（本机自动化工具产物，非项目代码）
 .deepseek-harness/
+
+# 第三方闭源 SDK（Adobe Photoshop C++ SDK 等，仅供本机编译 .8bf，绝不进公开仓库）
+third_party/
+
+# PS .8bf 插件编译产物与临时目录
+ps-plugin/build/
+ps-plugin/packages/
+*.8bf

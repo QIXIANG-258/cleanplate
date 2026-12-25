@@ -19,6 +19,7 @@ from loguru import logger
 from . import __version__, config
 from .engine import InpaintEngine
 from .imaging import list_dir_entries, mask_from_alpha, prune_cache, render_scaled
+from .ps_bridge import PsJobManager
 from .sam2 import Sam2Engine
 from .select import encode_mask_rgba, select_box, select_wand
 from .session import SessionManager
@@ -28,6 +29,7 @@ app = FastAPI(title="CleanPlate", version=__version__, docs_url=None, redoc_url=
 engine = InpaintEngine()
 sam2 = Sam2Engine()
 manager = SessionManager()
+ps_jobs = PsJobManager(manager)
 
 # 缩略图缓存别无限长，启动时清一下超出的部分
 prune_cache(config.THUMB_DIR, config.THUMB_CACHE_MAX_FILES)
@@ -453,6 +455,120 @@ def api_session_save(sid: str, payload: dict | None = None):
 def api_session_close(sid: str):
     manager.close(sid)
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- Photoshop .8bf 桥接
+
+
+@app.post("/api/ps/open")
+def api_ps_open(payload: dict):
+    """由 CleanPlate.8bf 调用：载入当前 PS 图层（及可选 PS 选区 / ICC 配置）。"""
+    try:
+        width = int(payload["width"])
+        height = int(payload["height"])
+        depth = int(payload.get("depth", 8))
+        rgb_path = Path(str(payload["rgb_path"]))
+        out_rgb_path = Path(str(payload["out_rgb_path"]))
+        changed_mask_path = Path(str(payload["changed_mask_path"]))
+    except (KeyError, TypeError, ValueError) as e:
+        raise HTTPException(400, f"缺少或非法的 PS 图层参数：{e}") from e
+
+    mask_raw = str(payload.get("mask_path") or "").strip()
+    icc_raw = str(payload.get("icc_path") or "").strip()
+    doc_name = str(payload.get("doc_name") or "Photoshop 图层").strip()
+    job_id = str(payload.get("job_id") or "").strip() or None
+
+    try:
+        job, ses = ps_jobs.open_job(
+            width=width,
+            height=height,
+            depth=depth,
+            rgb_path=rgb_path,
+            out_rgb_path=out_rgb_path,
+            changed_mask_path=changed_mask_path,
+            mask_path=Path(mask_raw) if mask_raw else None,
+            icc_path=Path(icc_raw) if icc_raw else None,
+            doc_name=doc_name,
+            job_id=job_id,
+        )
+    except (FileNotFoundError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        logger.exception("载入 PS 图层失败")
+        raise HTTPException(500, f"载入 PS 图层失败：{type(e).__name__}: {e}") from e
+
+    sam2.warm_image_async(ses.current, _session_cache_key(ses))
+    return {
+        "ok": True,
+        "job_id": job.job_id,
+        "session_id": ses.id,
+        "has_init_mask": job.init_mask_rgba is not None,
+        "icc_name": job.icc_name,
+        "ui_url": f"http://{config.HOST}:{config.PORT}/?ps_job={job.job_id}",
+    }
+
+
+@app.get("/api/ps/{job_id}")
+def api_ps_get(job_id: str):
+    job = ps_jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "PS 滤镜任务不存在或已过期")
+    ses = manager.get(job.session_id)
+    return {"ok": True, **job.meta(ses)}
+
+
+@app.get("/api/ps/{job_id}/init-mask")
+def api_ps_init_mask(job_id: str):
+    job = ps_jobs.get(job_id)
+    if job is None or not job.init_mask_rgba:
+        raise HTTPException(404, "没有初始 PS 选区")
+    return Response(
+        content=job.init_mask_rgba,
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/ps/{job_id}/commit")
+def api_ps_commit(job_id: str):
+    try:
+        job = ps_jobs.commit(job_id)
+    except KeyError as e:
+        raise HTTPException(404, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        logger.exception("提交 PS 滤镜结果失败")
+        raise HTTPException(500, f"提交失败：{type(e).__name__}: {e}") from e
+
+    # 应用回 PS 后主动归还 PowerPaint 显存给 Photoshop（LaMa + SAM 2.1 常驻保持秒开）
+    freed = engine.powerpaint.unload()
+    return {
+        "ok": True,
+        "status": job.status,
+        "changed_pixels": job.changed_pixels,
+        "vram_released": freed,
+    }
+
+
+@app.post("/api/ps/{job_id}/cancel")
+def api_ps_cancel(job_id: str):
+    ps_jobs.cancel(job_id)
+    freed = engine.powerpaint.unload()
+    return {"ok": True, "status": "cancelled", "vram_released": freed}
+
+
+@app.get("/api/ps/{job_id}/status")
+def api_ps_status(job_id: str):
+    job = ps_jobs.get(job_id)
+    if job is None:
+        raise HTTPException(404, "PS 滤镜任务不存在")
+    return {"ok": True, "status": job.status, "changed_pixels": job.changed_pixels}
+
+
+@app.post("/api/vram/release")
+def api_vram_release():
+    """手动卸载高显存扩散模型并清理 CUDA 缓存。"""
+    freed = engine.powerpaint.unload()
+    return {"ok": True, "powerpaint_unloaded": freed}
 
 
 # ---------------------------------------------------------------- 工具

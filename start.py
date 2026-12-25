@@ -47,6 +47,19 @@ def _setup_logging(level: str = "INFO") -> None:
 # ---------------------------------------------------------------- 子命令
 
 
+def _register_install_dir() -> None:
+    """在 HKCU 写入项目路径，便于 CleanPlate.8bf 插件自动定位并静默拉起服务。"""
+    if sys.platform != "win32":
+        return
+    try:
+        import winreg
+
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\CleanPlate") as k:
+            winreg.SetValueEx(k, "InstallDir", 0, winreg.REG_SZ, str(config.ROOT))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -55,6 +68,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     # 之前这里另外 new 了一个 InpaintEngine，预热的是个没人用的对象，
     # 真正响应请求的 engine 还是冷的 —— 等于白预热一遍（还多占一份显存）。
     from app.server import app as fastapi_app, engine, sam2
+
+    _register_install_dir()
 
     gpu = gpu_info()
     logger.info(f"{__app_name__} v{__version__}")

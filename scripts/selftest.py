@@ -406,6 +406,47 @@ def main() -> int:
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
+    # ---- 8. Photoshop .8bf 桥接（RGB / 初始选区 / 变动掩膜 bit 级守恒 / 显存卸载接口）
+    print("\n[8] Photoshop .8bf 桥接")
+    from app.ps_bridge import PsJobManager
+
+    ps_root = Path(tempfile.mkdtemp(prefix="cleanplate_ps_"))
+    try:
+        ps_mgr = PsJobManager(mgr)
+        in_rgb = ps_root / "in_rgb.bin"
+        in_mask = ps_root / "in_mask.bin"
+        out_rgb = ps_root / "out_rgb.bin"
+        out_mask = ps_root / "changed_mask.bin"
+        in_rgb.write_bytes(img.tobytes())
+        sel_m = np.zeros((h, w), np.uint8)
+        sel_m[240:330, 520:640] = 255
+        in_mask.write_bytes(sel_m.tobytes())
+
+        job, jses = ps_mgr.open_job(
+            width=w, height=h, depth=16,
+            rgb_path=in_rgb, mask_path=in_mask,
+            out_rgb_path=out_rgb, changed_mask_path=out_mask,
+            doc_name="PS测试图层",
+        )
+        check("PS 任务创建成功且带入初始选区",
+              job.depth == 16 and job.init_mask_rgba is not None and jses.width == w)
+
+        ps_res, _ = eng.inpaint(jses.current, sel_m, expand=4, method="cv2")
+        jses.push(ps_res, label="PS去杂物", elapsed=0.0)
+        done = ps_mgr.commit(job.job_id)
+        check("PS commit 写出结果与变动掩膜",
+              done.status == "applied" and out_rgb.exists() and out_mask.exists())
+
+        got_rgb = np.frombuffer(out_rgb.read_bytes(), np.uint8).reshape((h, w, 3))
+        got_chg = np.frombuffer(out_mask.read_bytes(), np.uint8).reshape((h, w))
+        check("PS 变动掩膜外与原图 100% bit 级一致",
+              np.array_equal(got_rgb[got_chg == 0], img[got_chg == 0]) and done.changed_pixels > 1000,
+              f"changed={done.changed_pixels}")
+        check("PS 变动掩膜仅在膨胀选区内（远端全 0）", int(got_chg[far].max()) == 0)
+        check("PowerPaint unload() 可安全调用", eng.powerpaint.unload() is False)
+    finally:
+        shutil.rmtree(ps_root, ignore_errors=True)
+
     print("\n" + "=" * 46)
     if fails:
         print(f"  失败 {fails} 项，需要修")

@@ -217,6 +217,24 @@ kbd{
 .btn-go kbd{background:rgba(0,0,0,.16);border-color:rgba(0,0,0,.2);color:#3a2a06}
 .btn-go:disabled{opacity:.5;cursor:default;box-shadow:none}
 
+/* Photoshop 插件模式专属控件 */
+.ps-badge{
+  margin-left:4px;padding:2px 7px;border-radius:5px;
+  font-size:10.5px;font-weight:600;letter-spacing:.3px;
+  background:rgba(49,168,255,.16);color:#60c1ff;
+  border:1px solid rgba(49,168,255,.35);
+}
+.btn-apply{
+  display:flex;align-items:center;gap:8px;
+  background:#2ea043;color:#f4fff6;border:0;border-radius:9px;
+  padding:9px 15px;font:600 12.5px/1 inherit;cursor:pointer;
+  transition:background .14s,box-shadow .14s;
+}
+.btn-apply:hover:not(:disabled){background:#3fb950;box-shadow:0 0 22px rgba(63,185,80,.32)}
+.btn-apply kbd{background:rgba(0,0,0,.22);border-color:rgba(255,255,255,.22);color:#d7ffdf}
+.btn-apply:disabled{opacity:.48;cursor:default;box-shadow:none}
+body.ps-mode #btnOpen{display:none}
+
 /* ───────────────────────── 状态栏 ───────────────────────── */
 
 .statusbar{

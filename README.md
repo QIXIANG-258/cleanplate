@@ -318,10 +318,15 @@ D:\IO_paint\
 │  ├─ lama.py          LaMa 模型封装 + 权重下载器
 │  ├─ select.py        第一层后端智能选区：MBD + CIE Lab GrabCut + 引导滤波、CIE Lab ΔE 魔棒
 │  ├─ sam2.py          第二层可选语义选区：SAM 2.1 Hiera Tiny（零 torchvision、特征缓存）
-│  ├─ powerpaint.py    第二层可选扩散去杂物：PowerPaint-V1（bf16 惰性加载、混合/纯扩散两档）
+│  ├─ powerpaint.py    第二层可选扩散去杂物：PowerPaint-V1（bf16 惰性加载、混合/纯扩散两档、显存归还）
+│  ├─ ps_bridge.py     Photoshop .8bf 滤镜桥接：8/16 位像素交接、ICC 往返保真、变动掩膜输出
 │  ├─ engine.py        推理引擎：分区大上下文、接缝色差扩散、严格向内羽化、显存降级、三档编排
 │  ├─ session.py       编辑会话与撤销历史
 │  └─ server.py        FastAPI 路由
+│
+├─ ps-plugin\          Photoshop 原生 .8bf 滤镜插件源码（C++17 + Edge WebView2 模态窗，详见 ps-plugin/README.md）
+│  ├─ PiPLs.json  CleanPlate.rc  CleanPlate.def  build.ps1  README.md
+│  └─ src\             CleanPlateFilter.cpp / BackendClient.* / WebViewModal.*
 │
 ├─ web\                前端（纯静态，无需 npm）
 │  ├─ index.html  style.css  app.js  select.js（彩色 Livewire 最短路 + 降级内核）  favicon.svg
@@ -365,7 +370,7 @@ node scripts\run_all_checks.js --only=select
 
 | 套件 | 项数 | 验证什么 | 需要服务 |
 |---|---|---|---|
-| `selftest.py` | 56 | mask 解析、**向内羽化 1px 外仍 bit 级不变**、接缝色差扩散、5-smooth FFT 补边、分区合并、GrabCut/Lab/SAM2 精度、会话撤销/长历史/保存、批量 CLI | 否 |
+| `selftest.py` | 61 | mask 解析、**向内羽化 1px 外仍 bit 级不变**、接缝色差扩散、5-smooth FFT 补边、分区合并、GrabCut/Lab/SAM2 精度、PS .8bf 桥接变动掩膜守恒、会话撤销/长历史/保存、批量 CLI | 否 |
 | `ui_probe.js` | 32 | 涂抹 → 修复 → 三档修复模型下拉框 → 颗粒滑块端到端 → 撤销 → 重做 → 保存 | 是 |
 | `select_probe.js` | 27 | AI点选工具与快捷键、彩色 Livewire 套索闭合、框选收缩比例、Lab 魔棒容差单调性 | 是 |
 | `pick_probe.js` | 30 | 选片窗口：缩略图加载、单击固定选中不因悬停漂移、「打开这张」按钮、目录跳转/地址栏、键盘导航、双击打开 | 是 |

@@ -51,6 +51,7 @@ const S = {
   selSnapRadius: 14,    // 吸附半径（屏幕像素）：已按缩放换算到代价图
   selTolerance: 28,     // 魔棒容差 0~120
   selReqToken: 0,       // 防止异步选区请求乱序写回已清空的 mask
+  psJob: null,          // Photoshop .8bf 插件模式：{ jobId, depth, iccName }
 };
 
 const MASK_MAX_SIDE = 3072;   // mask 画布长边上限，兼顾精度与内存
@@ -1516,8 +1517,9 @@ document.addEventListener('keydown', (e) => {
   }
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); doAction(e.shiftKey ? 'redo' : 'undo'); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); doAction('redo'); return; }
+  if ((e.ctrlKey || e.metaKey) && k === 'enter' && S.psJob) { e.preventDefault(); psApply(); return; }
   if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); if (S.session) $('popSave').hidden = false; return; }
-  if ((e.ctrlKey || e.metaKey) && k === 'o') { e.preventDefault(); openFileModal(); return; }
+  if ((e.ctrlKey || e.metaKey) && k === 'o') { if (S.psJob) return; e.preventDefault(); openFileModal(); return; }
 
   switch (k) {
     case 'b': setMode('brush'); break;
@@ -1558,12 +1560,14 @@ document.addEventListener('keyup', (e) => {
 stage.addEventListener('dragover', (e) => { e.preventDefault(); });
 stage.addEventListener('drop', (e) => {
   e.preventDefault();
+  if (S.psJob) return;
   const f = e.dataTransfer.files[0];
   if (f && /image\//.test(f.type)) uploadFile(f);
   else toast('请拖入图片文件', 'err');
 });
 
 document.addEventListener('paste', (e) => {
+  if (S.psJob) return;
   const items = e.clipboardData?.items || [];
   for (const it of items) {
     if (it.type.startsWith('image/')) {
@@ -1738,12 +1742,91 @@ $('pathInput').addEventListener('keydown', (e) => {
 $('btnTogglePreview').onclick = togglePreview;
 fileModal.addEventListener('click', (e) => { if (e.target === fileModal) closeFileModal(); });
 
+/* ---------------------------------------------------------- Photoshop .8bf 桥接 */
+
+function notifyPsHost(action) {
+  try {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(action);
+    }
+  } catch { /* 非 WebView2 调试环境 */ }
+}
+
+async function psApply() {
+  if (!S.psJob || S.busy) return;
+  if (S.session && S.session.cursor === 0 && hasMaskPaint()) {
+    toast('当前选区还没执行修复，请先按 Enter 修复后再应用回 Photoshop', 'err');
+    return;
+  }
+  if (S.session && S.session.cursor === 0) {
+    await psCancel();
+    return;
+  }
+  S.busy = true;
+  loading(true, '正在写回 Photoshop 图层…');
+  try {
+    await api(`/api/ps/${encodeURIComponent(S.psJob.jobId)}/commit`, { method: 'POST' });
+    notifyPsHost('apply');
+  } catch (e) {
+    S.busy = false;
+    loading(false);
+    toast('应用回 Photoshop 失败：' + e.message, 'err');
+  }
+}
+
+async function psCancel() {
+  if (!S.psJob || S.busy) return;
+  S.busy = true;
+  try {
+    await api(`/api/ps/${encodeURIComponent(S.psJob.jobId)}/cancel`, { method: 'POST' });
+  } catch { /* 忽略网络错误，确保窗口可关闭 */ }
+  notifyPsHost('cancel');
+}
+
+async function initPsJob(jobId) {
+  document.body.classList.add('ps-mode');
+  $('psBadge').hidden = false;
+  $('psSep').hidden = false;
+  $('btnPsCancel').hidden = false;
+  $('btnPsApply').hidden = false;
+  $('btnPsCancel').onclick = psCancel;
+  $('btnPsApply').onclick = psApply;
+
+  loading(true, '正在载入 Photoshop 图层…');
+  try {
+    const j = await api(`/api/ps/${encodeURIComponent(jobId)}`);
+    S.psJob = { jobId: j.job_id, depth: j.depth, iccName: j.icc_name };
+    await adoptSession(j.session);
+    $('fdim').textContent = `${j.width} × ${j.height} px · ${j.depth}-bit · ${j.icc_name}`;
+    if (j.has_init_mask) {
+      const bm = await loadBitmap(`/api/ps/${encodeURIComponent(jobId)}/init-mask`);
+      S.mask.getContext('2d').drawImage(bm, 0, 0, S.mask.width, S.mask.height);
+      bm.close();
+      S.maskDirty = true;
+      render();
+      toast('已带入 Photoshop 选区：直接按 Enter 修复，或继续用画笔 / AI点选调整', 'ok');
+    } else if (S.samStatus && (S.samStatus.ready || S.samStatus.downloaded)) {
+      setMode('sam');
+    }
+    updateStatusHint();
+  } catch (e) {
+    toast('载入 Photoshop 图层失败：' + e.message, 'err');
+  } finally {
+    loading(false);
+  }
+}
+
 /* ---------------------------------------------------------- 启动 */
 
 (async function boot() {
   resizeCanvas();
   await pollStatus();
   statusTimer = setInterval(pollStatus, 2000);
-  $('stLeft').textContent = '把照片拖进窗口，或点左侧「打开」';
-  render();
+  const psJobId = new URLSearchParams(window.location.search).get('ps_job');
+  if (psJobId) {
+    await initPsJob(psJobId);
+  } else {
+    $('stLeft').textContent = '把照片拖进窗口，或点左侧「打开」';
+    render();
+  }
 })();

@@ -248,6 +248,26 @@ class SessionManager:
             )
         )
 
+    def create_from_array(
+        self,
+        rgb: np.ndarray,
+        name: str,
+        info: Optional[dict] = None,
+    ) -> Session:
+        rgb_c = np.ascontiguousarray(rgb, dtype=np.uint8)
+        return self._register(
+            Session(
+                id=uuid.uuid4().hex[:12],
+                name=name or "Photoshop 图层",
+                width=int(rgb_c.shape[1]),
+                height=int(rgb_c.shape[0]),
+                original=rgb_c,
+                source_path=None,
+                info=dict(info or {}),
+                alpha=None,
+            )
+        )
+
     def _register(self, s: Session) -> Session:
         with self._lock:
             if len(self._sessions) >= self.limit:
