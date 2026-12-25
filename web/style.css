@@ -217,7 +217,7 @@ kbd{
 .btn-go kbd{background:rgba(0,0,0,.16);border-color:rgba(0,0,0,.2);color:#3a2a06}
 .btn-go:disabled{opacity:.5;cursor:default;box-shadow:none}
 
-/* Photoshop 插件模式专属控件 */
+/* Photoshop 插件模式专属控件（Nik Collection / Imagenomic 风格三栏工作台） */
 .ps-badge{
   margin-left:4px;padding:2px 7px;border-radius:5px;
   font-size:10.5px;font-weight:600;letter-spacing:.3px;
@@ -225,15 +225,144 @@ kbd{
   border:1px solid rgba(49,168,255,.35);
 }
 .btn-apply{
-  display:flex;align-items:center;gap:8px;
-  background:#2ea043;color:#f4fff6;border:0;border-radius:9px;
-  padding:9px 15px;font:600 12.5px/1 inherit;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  background:#2580e8;color:#f5faff;border:0;border-radius:8px;
+  padding:9px 12px;font:600 12.5px/1 inherit;cursor:pointer;white-space:nowrap;
   transition:background .14s,box-shadow .14s;
 }
-.btn-apply:hover:not(:disabled){background:#3fb950;box-shadow:0 0 22px rgba(63,185,80,.32)}
-.btn-apply kbd{background:rgba(0,0,0,.22);border-color:rgba(255,255,255,.22);color:#d7ffdf}
-.btn-apply:disabled{opacity:.48;cursor:default;box-shadow:none}
-body.ps-mode #btnOpen{display:none}
+.btn-apply:hover:not(:disabled){background:#3892fa;box-shadow:0 0 20px rgba(56,146,250,.32)}
+.btn-apply kbd{background:rgba(0,0,0,.22);border-color:rgba(255,255,255,.22);color:#dcedff}
+.btn-apply:disabled{opacity:.45;cursor:default;box-shadow:none}
+
+/* 顶栏视图/缩放工具条 */
+.ps-topbar{
+  flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:12px;
+}
+.seg-group{
+  display:inline-flex;align-items:center;
+  background:var(--bg);border:1px solid var(--line-2);
+  border-radius:7px;padding:2px;gap:2px;
+}
+.seg-btn{
+  background:transparent;border:0;color:var(--fg-dim);
+  padding:5px 10px;border-radius:5px;font:500 11.5px/1 inherit;
+  cursor:pointer;transition:background .12s,color .12s;white-space:nowrap;
+}
+.seg-btn.icon{padding:5px 8px;font-weight:700}
+.seg-btn:hover{color:var(--fg);background:rgba(255,255,255,.05)}
+.seg-btn.active{background:var(--accent-soft);color:var(--accent)}
+.seg-readout{
+  min-width:44px;text-align:center;font-size:11px;color:var(--fg-dim);
+  font-variant-numeric:tabular-nums;padding:0 4px;
+}
+
+/* 画布前后对比角标 */
+.cmp-badge{
+  position:absolute;top:14px;z-index:7;pointer-events:none;
+  padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;
+  letter-spacing:.4px;color:var(--fg);
+  background:rgba(15,15,19,.78);backdrop-filter:blur(8px);
+  border:1px solid var(--line-2);
+}
+.cmp-before{left:14px}
+.cmp-after{right:14px;color:var(--accent);border-color:rgba(255,176,32,.35)}
+
+/* PS 模式三栏主体布局 */
+body.ps-mode{
+  --top-h:44px;
+  --sb-h:24px;
+  --fg-mute:#828292;
+  grid-template-columns:var(--rail-w) 1fr 312px;
+  grid-template-rows:var(--top-h) 1fr var(--sb-h);
+  grid-template-areas:
+    "top    top    top"
+    "rail   stage  inspector"
+    "status status status";
+}
+body.ps-mode #btnOpen,
+body.ps-mode #btnBrushPanel,
+body.ps-mode #btnSave,
+body.ps-mode #actionbar{display:none !important}
+body.ps-mode .filemeta{flex:0 1 auto;justify-content:flex-start}
+body.ps-mode .fname{max-width:18vw}
+body.ps-mode .stage{background:#111114}
+
+/* 右侧停靠检视器 */
+.ps-inspector{
+  grid-area:inspector;
+  display:flex;flex-direction:column;min-height:0;
+  background:#16161a;
+  border-left:1px solid var(--line);
+}
+.ps-insp-scroll{
+  flex:1 1 auto;min-height:0;overflow-y:auto;
+  padding:12px 14px 16px;
+}
+.ps-sec{padding-bottom:13px;margin-bottom:13px;border-bottom:1px solid var(--line)}
+.ps-sec:last-child{border-bottom:0;margin-bottom:0;padding-bottom:4px}
+.ps-sec-head{
+  display:flex;align-items:center;justify-content:space-between;
+  font-size:10.5px;font-weight:600;letter-spacing:.9px;text-transform:uppercase;
+  color:var(--fg-mute);margin-bottom:9px;
+}
+.ps-sec-note{font-weight:400;letter-spacing:0;text-transform:none;color:var(--fg-dim);font-size:10.5px}
+
+/* 修复引擎三档卡片 */
+.engine-cards{display:flex;flex-direction:column;gap:6px}
+.engine-card{
+  width:100%;text-align:left;cursor:pointer;font:inherit;
+  background:#1c1c22;border:1px solid var(--line);border-radius:8px;
+  padding:8px 10px;display:flex;flex-direction:column;gap:3px;
+  transition:background .12s,border-color .12s;
+}
+.engine-card:hover{background:#22222a;border-color:var(--line-2)}
+.engine-card.active{
+  background:var(--accent-soft);
+  border-color:rgba(255,176,32,.48);
+  box-shadow:inset 0 0 0 1px rgba(255,176,32,.18);
+}
+.ec-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ec-top b{font-size:12px;font-weight:600;color:var(--fg)}
+.engine-card.active .ec-top b{color:var(--accent-2)}
+.ec-tag{
+  font-size:10px;padding:1px 6px;border-radius:4px;
+  background:rgba(255,255,255,.06);color:var(--fg-dim);
+}
+.engine-card.active .ec-tag{background:rgba(255,176,32,.2);color:var(--accent-2)}
+.ec-desc{font-size:10.5px;color:var(--fg-mute);line-height:1.35}
+.engine-card.active .ec-desc{color:var(--fg-dim)}
+
+/* 停靠进右侧面板的原参数控件排版微调 */
+body.ps-mode #psParamsHost .pop-title{margin-top:2px;margin-bottom:9px}
+body.ps-mode #psParamsHost .pop-sep{margin:12px 0}
+body.ps-mode #psParamsHost .field{margin-bottom:10px}
+body.ps-mode #psParamsHost .ps-hide-in-dock{display:none !important}
+
+/* 迷你历史列表 */
+.ps-history-list{display:flex;flex-direction:column;gap:4px;max-height:136px;overflow-y:auto}
+.ps-hist-item{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:5px 8px;border-radius:6px;font-size:11px;color:var(--fg-dim);
+  background:rgba(255,255,255,.02);border:1px solid transparent;
+}
+.ps-hist-item.cur{
+  color:var(--accent-2);background:var(--accent-soft);
+  border-color:rgba(255,176,32,.3);font-weight:600;
+}
+.ps-hist-item.future{opacity:.42}
+.ps-hist-meta{font-size:10px;color:var(--fg-mute);font-variant-numeric:tabular-nums}
+
+/* 底部固定执行 + 取消/应用栏 */
+.ps-footer{
+  flex:0 0 auto;
+  padding:11px 14px 13px;
+  background:#121216;
+  border-top:1px solid var(--line);
+  display:flex;flex-direction:column;gap:8px;
+}
+.ps-run-btn{width:100%;justify-content:center;padding:10px 14px}
+.ps-footer-row{display:grid;grid-template-columns:76px 1fr;gap:8px}
+.ps-footer-row .btn-ghost{padding:9px 10px;text-align:center}
 
 /* ───────────────────────── 状态栏 ───────────────────────── */
 

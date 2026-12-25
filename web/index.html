@@ -21,6 +21,20 @@
     <span class="fsep" id="fsep"></span>
     <span class="fdim" id="fdim"></span>
   </div>
+  <div class="ps-topbar" id="psTopBar" hidden>
+    <div class="seg-group" role="group" aria-label="预览模式">
+      <button class="seg-btn active" id="btnViewSingle" title="单图编辑视图">单图</button>
+      <button class="seg-btn" id="btnViewSplit" title="左右拖动分屏对比原图与修复后">分屏对比</button>
+      <button class="seg-btn" id="btnPeekOrig" title="按住查看原图，松开恢复（快捷键 \）">按住看原图</button>
+    </div>
+    <div class="seg-group" role="group" aria-label="缩放">
+      <button class="seg-btn" id="btnZoomFit" title="适应窗口 (0)">适应</button>
+      <button class="seg-btn" id="btnZoom100" title="100% 原始像素查看 (1)">100%</button>
+      <button class="seg-btn icon" id="btnZoomOut" title="缩小">−</button>
+      <span class="seg-readout" id="psZoomVal">100%</span>
+      <button class="seg-btn icon" id="btnZoomIn" title="放大">+</button>
+    </div>
+  </div>
   <div class="topright">
     <span class="chip" id="chipDevice">检测中…</span>
     <span class="chip chip-warn" id="chipModel" hidden>模型准备中</span>
@@ -136,7 +150,59 @@
   </div>
 
   <div class="compare-handle" id="compareHandle" hidden><span></span></div>
+  <div class="cmp-badge cmp-before" id="cmpBefore" hidden>原图</div>
+  <div class="cmp-badge cmp-after" id="cmpAfter" hidden>修复后</div>
 </main>
+
+<!-- ───────────────────────── PS 滤镜右侧停靠检视面板（Nik / Imagenomic 风格） ───────────────────────── -->
+<aside class="ps-inspector" id="psInspector" hidden>
+  <div class="ps-insp-scroll">
+    <section class="ps-sec">
+      <div class="ps-sec-head">
+        <span>修复引擎</span>
+        <span class="ps-sec-note" id="psEngineNote"></span>
+      </div>
+      <div class="engine-cards" id="psEngineCards">
+        <button type="button" class="engine-card active" data-method="lama">
+          <span class="ec-top"><b>LaMa 极速</b><span class="ec-tag">默认</span></span>
+          <span class="ec-desc">零幻觉 · 亚秒级 · 天空/墙面/小瑕疵</span>
+        </button>
+        <button type="button" class="engine-card" data-method="powerpaint">
+          <span class="ec-top"><b>混合精修</b><span class="ec-tag">推荐</span></span>
+          <span class="ec-desc">LaMa + PowerPaint · 稳且质感真实</span>
+        </button>
+        <button type="button" class="engine-card" data-method="powerpaint_pure">
+          <span class="ec-top"><b>PowerPaint 纯扩散</b><span class="ec-tag">重构</span></span>
+          <span class="ec-desc">大面积暗色遮挡结构重建 · 偶发脑补</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="ps-sec" id="psParamsHost"></section>
+
+    <section class="ps-sec" id="psHistorySec">
+      <div class="ps-sec-head">
+        <span>历史步骤</span>
+        <span class="ps-sec-note" id="psHistoryCount">0 次修复</span>
+      </div>
+      <div class="ps-history-list" id="psHistoryList"></div>
+    </section>
+  </div>
+
+  <div class="ps-footer">
+    <button type="button" class="btn-go ps-run-btn" id="btnPsRun">
+      <span class="go-label">执行修复</span>
+      <kbd>Enter</kbd>
+    </button>
+    <div class="ps-footer-row">
+      <button type="button" class="btn-ghost" id="btnPsCancelDock">取消</button>
+      <button type="button" class="btn-apply" id="btnPsApplyDock">
+        <span>应用回 PS</span>
+        <kbd>Ctrl+↵</kbd>
+      </button>
+    </div>
+  </div>
+</aside>
 
 <!-- ───────────────────────── 底部操作条 ───────────────────────── -->
 <footer class="actionbar" id="actionbar" hidden>

@@ -279,27 +279,51 @@ bool EnsureBackendRunning(HMODULE hMod, HWND parentHwnd, std::string& outError) 
     std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
     cmdBuf.push_back(L'\0');
 
+    // 给子进程接上可继承的 NUL / 日志文件句柄，并用纯 CREATE_NO_WINDOW（不可与 DETACHED_PROCESS 混用），
+    // 防止 Photoshop (GUI 进程) 下 python.exe 的 stdout/stderr 无效导致 uvicorn 静默退出。
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+
+    HANDLE hNullIn = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                 &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    wchar_t tmpDir[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, tmpDir);
+    std::wstring bootLog = std::wstring(tmpDir) + L"CleanPlatePS_backend.log";
+    HANDLE hLogOut = CreateFileW(bootLog.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                 &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hLogOut == INVALID_HANDLE_VALUE) {
+        hLogOut = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    }
+
     STARTUPINFOW si{};
     si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
     si.wShowWindow = SW_HIDE;
+    si.hStdInput = (hNullIn != INVALID_HANDLE_VALUE) ? hNullIn : nullptr;
+    si.hStdOutput = (hLogOut != INVALID_HANDLE_VALUE) ? hLogOut : nullptr;
+    si.hStdError = (hLogOut != INVALID_HANDLE_VALUE) ? hLogOut : nullptr;
     PROCESS_INFORMATION pi{};
 
     BOOL ok = CreateProcessW(
         py.c_str(),
         cmdBuf.data(),
-        nullptr, nullptr, FALSE,
-        CREATE_NO_WINDOW | DETACHED_PROCESS,
+        nullptr, nullptr, TRUE,
+        CREATE_NO_WINDOW,
         nullptr,
         root.c_str(),
         &si, &pi
     );
+    if (hNullIn != INVALID_HANDLE_VALUE) CloseHandle(hNullIn);
+    if (hLogOut != INVALID_HANDLE_VALUE) CloseHandle(hLogOut);
+
     if (!ok) {
-        outError = "无法自动启动本地 CleanPlate 服务（CreateProcess 失败）。请手动运行 启动.bat 后重试。";
+        DWORD errCode = GetLastError();
+        outError = "无法自动启动本地 CleanPlate 服务（错误码 " + std::to_string(errCode) + "）。请检查 CleanPlate 目录或手动运行 启动.bat。";
         return false;
     }
     CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
 
     // 显示暗色启动小窗并轮询直到 127.0.0.1:8240 就绪
     static const wchar_t* kCls = L"CleanPlateSplashWnd";
@@ -337,7 +361,9 @@ bool EnsureBackendRunning(HMODULE hMod, HWND parentHwnd, std::string& outError) 
 
     ULONGLONG t0 = GetTickCount64();
     bool alive = false;
-    while (GetTickCount64() - t0 < 45000) {
+    bool childExited = false;
+    DWORD exitCode = 0;
+    while (GetTickCount64() - t0 < 90000) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&msg);
@@ -347,13 +373,24 @@ bool EnsureBackendRunning(HMODULE hMod, HWND parentHwnd, std::string& outError) 
             alive = true;
             break;
         }
+        if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) {
+            GetExitCodeProcess(pi.hProcess, &exitCode);
+            childExited = true;
+            break;
+        }
         Sleep(250);
     }
 
+    CloseHandle(pi.hProcess);
     if (hSplash) DestroyWindow(hSplash);
 
     if (!alive) {
-        outError = "等待本地 CleanPlate 服务启动超时（45 秒）。请检查 iopaint.log 或先手动双击 启动.bat。";
+        if (childExited) {
+            outError = "本地 CleanPlate 服务启动后异常退出（退出码 " + std::to_string(exitCode)
+                     + "）。详情见 %TEMP%\\CleanPlatePS_backend.log。";
+        } else {
+            outError = "等待本地 CleanPlate 服务启动超时（45 秒）。请检查 %TEMP%\\CleanPlatePS_backend.log 或 iopaint.log。";
+        }
         return false;
     }
     return true;

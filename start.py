@@ -25,20 +25,33 @@ from loguru import logger  # noqa: E402
 from app import __app_name__, __version__, config  # noqa: E402
 
 
+def _ensure_std_streams() -> None:
+    """当由无控制台宿主（如 Photoshop .8bf 的 CREATE_NO_WINDOW）拉起时，
+    确保 sys.stdout / sys.stderr 不为 None，避免 uvicorn / print 崩掉。"""
+    import os
+
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+
 def _setup_logging(level: str = "INFO") -> None:
+    _ensure_std_streams()
     logger.remove()
 
-    # 注意：用 pythonw.exe 启动时 sys.stderr / sys.stdout 都是 None，
-    # 直接 logger.add(None) 会抛异常。这里做个保护，
-    # 实在没有可写的流就只写文件日志。
+    # 仅在确实连着可读写的控制台/文件流时挂 stderr sink；否则只写 iopaint.log
     stream = sys.stderr or sys.stdout
     if stream is not None:
-        logger.add(
-            stream,
-            level=level,
-            format="<green>{time:HH:mm:ss}</green> | <level>{level: <7}</level> | <level>{message}</level>",
-            colorize=True,
-        )
+        try:
+            logger.add(
+                stream,
+                level=level,
+                format="<green>{time:HH:mm:ss}</green> | <level>{level: <7}</level> | <level>{message}</level>",
+                colorize=bool(getattr(stream, "isatty", lambda: False)()),
+            )
+        except Exception:  # noqa: BLE001
+            pass
 
     log_file = config.ROOT / "iopaint.log"
     logger.add(log_file, level="DEBUG", rotation="5 MB", retention=3, encoding="utf-8")
@@ -96,6 +109,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         host=config.HOST,
         port=config.PORT,
         log_level="warning",
+        log_config=None,
         access_log=False,
     )
     return 0

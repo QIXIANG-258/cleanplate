@@ -44,10 +44,10 @@ _NEG_PROMPT = f"{_P_OBJ}, object, artifact, text, watermark, person, animal, moo
 
 
 def _has_diffusers() -> bool:
-    try:
-        import diffusers  # noqa: F401
+    import importlib.util
 
-        return hasattr(diffusers, "StableDiffusionInpaintPipeline")
+    try:
+        return importlib.util.find_spec("diffusers") is not None
     except Exception:  # noqa: BLE001
         return False
 

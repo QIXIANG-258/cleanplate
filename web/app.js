@@ -29,6 +29,7 @@ const S = {
   spaceDown: false,
   compare: false,
   compareX: 0.5,
+  peekOrig: false,
   cursor: { x: 0, y: 0, inside: false },
   busy: false,
   lastPos: null,
@@ -139,8 +140,10 @@ function render() {
   vctx.fillRect(x, y, w, h);
   vctx.restore();
 
-  if (S.compare && (S.prev || S.orig)) {
-    const before = S.prev || S.orig;
+  if (S.peekOrig && S.orig) {
+    vctx.drawImage(S.orig, x, y, w, h);
+  } else if (S.compare && (S.prev || S.orig)) {
+    const before = (S.psJob && S.orig) ? S.orig : (S.prev || S.orig);
     const split = Math.round(S.compareX * cssW);
     vctx.save();
     vctx.beginPath(); vctx.rect(x, 0, Math.max(0, split - x), cssH); vctx.clip();
@@ -158,7 +161,7 @@ function render() {
   }
 
   // mask 叠加（琥珀色半透明）
-  if (S.mask && !S.compare) {
+  if (S.mask && !S.compare && !S.peekOrig) {
     vctx.save();
     vctx.imageSmoothingEnabled = true;
     vctx.drawImage(S.mask, x, y, w, h);
@@ -166,10 +169,10 @@ function render() {
   }
 
   // ---- 智能选区的实时预览 ----
-  if (!S.compare) drawSelectOverlay(x, y, scale);
+  if (!S.compare && !S.peekOrig) drawSelectOverlay(x, y, scale);
 
   // 笔刷光标圆环（只在画笔 / 橡皮下显示 —— 选区工具有自己的提示）
-  if (S.cursor.inside && !S.compare && (S.tool === 'brush' || S.tool === 'eraser')) {
+  if (S.cursor.inside && !S.compare && !S.peekOrig && (S.tool === 'brush' || S.tool === 'eraser')) {
     const r = (S.brush.size * scale) / 2;
     vctx.save();
     vctx.beginPath();
@@ -295,11 +298,20 @@ function drawSelectOverlay(ox, oy, scale) {
 
 function fitToWindow() {
   if (!S.img) return;
-  const pad = 56;
+  const pad = S.psJob ? 32 : 56;
   const scale = Math.min((cssW - pad) / S.img.width, (cssH - pad) / S.img.height, 1);
   S.view.scale = scale;
   S.view.x = (cssW - S.img.width * scale) / 2;
   S.view.y = (cssH - S.img.height * scale) / 2;
+  updateStatus();
+  render();
+}
+
+function zoomTo100() {
+  if (!S.img) return;
+  S.view.scale = 1;
+  S.view.x = (cssW - S.img.width) / 2;
+  S.view.y = (cssH - S.img.height) / 2;
   updateStatus();
   render();
 }
@@ -1414,6 +1426,8 @@ function syncButtons() {
   $('btnRedo').disabled = !has || !st.can_redo;
   $('btnReset').disabled = !has || st.cursor === 0;
   $('btnRun').disabled = !has;
+  if ($('btnPsRun')) $('btnPsRun').disabled = !has;
+  if (S.psJob) renderPsHistory();
 }
 
 /* ---------------------------------------------------------- 保存 */
@@ -1441,7 +1455,9 @@ async function doSave() {
 /* ---------------------------------------------------------- 状态栏 / 状态轮询 */
 
 function updateStatus() {
-  $('stZoom').textContent = S.img ? Math.round(S.view.scale * 100) + '%' : '—';
+  const txt = S.img ? Math.round(S.view.scale * 100) + '%' : '—';
+  $('stZoom').textContent = txt;
+  if ($('psZoomVal')) $('psZoomVal').textContent = txt;
 }
 
 let statusTimer = null;
@@ -1493,13 +1509,14 @@ async function pollStatus() {
     }
     if (j.powerpaint) {
       S.ppStatus = j.powerpaint;
+      const ppTxt = j.powerpaint.ready ? '已加载'
+        : j.powerpaint.downloading ? '下载中…'
+        : j.powerpaint.downloaded ? '已就绪'
+        : j.powerpaint.supported ? '未下载 ~2.1GB' : '不可用';
       const pn = $('ppStatusNote');
-      if (pn) {
-        pn.textContent = j.powerpaint.ready ? '已加载'
-          : j.powerpaint.downloading ? '下载中…'
-          : j.powerpaint.downloaded ? '已就绪'
-          : j.powerpaint.supported ? '未下载 ~2.1GB' : '不可用';
-      }
+      if (pn) pn.textContent = ppTxt;
+      const en = $('psEngineNote');
+      if (en) en.textContent = 'PowerPaint ' + ppTxt;
     }
   } catch { /* 服务还没起来，忽略 */ }
 }
@@ -1531,6 +1548,10 @@ document.addEventListener('keydown', (e) => {
     case '[': setBrushSize(S.brush.size * 0.82); break;
     case ']': setBrushSize(S.brush.size * 1.22); break;
     case '0': fitToWindow(); break;
+    case '1': if (S.psJob) zoomTo100(); break;
+    case '\\':
+      if (S.psJob && !S.peekOrig) { setPeekOrig(true); }
+      break;
     case 'enter': e.preventDefault(); runInpaint(); break;
     case 'escape':
       // 选区工具进行中 -> 先取消当前这一笔，不清面板
@@ -1553,6 +1574,7 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('keyup', (e) => {
   if (e.code === 'Space') { S.spaceDown = false; stage.classList.remove('pan'); }
+  if (e.key === '\\' && S.peekOrig) { setPeekOrig(false); }
 });
 
 /* ---------------------------------------------------------- 拖拽 / 粘贴 */
@@ -1717,13 +1739,30 @@ $('chkAutoClear').onchange = (e) => { S.autoClear = e.target.checked; };
 
 /* 对比 */
 const compareHandle = $('compareHandle');
-$('btnCompare').onclick = () => {
-  if (!S.img) return;
-  S.compare = !S.compare;
+function setCompare(on) {
+  if (!S.img && on) return;
+  S.compare = !!on;
+  if (S.compare) S.peekOrig = false;
   $('btnCompare').classList.toggle('on', S.compare);
   compareHandle.hidden = !S.compare;
+  if ($('btnViewSingle')) $('btnViewSingle').classList.toggle('active', !S.compare && !S.peekOrig);
+  if ($('btnViewSplit')) $('btnViewSplit').classList.toggle('active', S.compare);
+  if ($('btnPeekOrig')) $('btnPeekOrig').classList.toggle('active', S.peekOrig);
+  if ($('cmpBefore')) $('cmpBefore').hidden = !(S.compare || S.peekOrig);
+  if ($('cmpAfter')) $('cmpAfter').hidden = !S.compare;
   render();
-};
+}
+function setPeekOrig(on) {
+  if (!S.orig && on) return;
+  S.peekOrig = !!on;
+  if ($('btnViewSingle')) $('btnViewSingle').classList.toggle('active', !S.compare && !S.peekOrig);
+  if ($('btnViewSplit')) $('btnViewSplit').classList.toggle('active', S.compare && !S.peekOrig);
+  if ($('btnPeekOrig')) $('btnPeekOrig').classList.toggle('active', S.peekOrig);
+  if ($('cmpBefore')) $('cmpBefore').hidden = !(S.compare || S.peekOrig);
+  if ($('cmpAfter')) $('cmpAfter').hidden = !(S.compare && !S.peekOrig);
+  render();
+}
+$('btnCompare').onclick = () => setCompare(!S.compare);
 
 /* 选片弹窗 */
 $('btnCloseFiles').onclick = closeFileModal;
@@ -1783,21 +1822,99 @@ async function psCancel() {
   notifyPsHost('cancel');
 }
 
+function syncPsEngineCards() {
+  document.querySelectorAll('#psEngineCards .engine-card').forEach((btn) => {
+    btn.classList.toggle('active', !S.useCv2 && btn.dataset.method === S.method);
+  });
+}
+
+function renderPsHistory() {
+  const list = $('psHistoryList');
+  const cnt = $('psHistoryCount');
+  if (!list || !S.session) return;
+  const steps = S.session.steps || [];
+  const cur = S.session.cursor || 0;
+  if (cnt) cnt.textContent = `${Math.max(0, steps.length - 1)} 次修复`;
+  list.textContent = '';
+  steps.forEach((st) => {
+    const row = document.createElement('div');
+    row.className = 'ps-hist-item' + (st.index === cur ? ' cur' : (st.index > cur ? ' future' : ''));
+    const left = document.createElement('span');
+    left.textContent = st.index === 0 ? '原图（Photoshop 图层）' : `#${st.index} · ${st.label || '去杂物'}`;
+    const right = document.createElement('span');
+    right.className = 'ps-hist-meta';
+    right.textContent = st.index === 0 ? '起点' : `${st.elapsed}s`;
+    row.append(left, right);
+    list.appendChild(row);
+  });
+  list.scrollTop = list.scrollHeight;
+}
+
+function dockPsInspector() {
+  const pop = $('popBrush');
+  const host = $('psParamsHost');
+  if (!pop || !host) return;
+  // 把浮层里的实时参数控件无损迁入右侧停靠面板（避免任何 ID 重复）
+  const selWrap = $('selMethod') ? $('selMethod').closest('.field') : null;
+  if (selWrap) selWrap.classList.add('ps-hide-in-dock');
+  while (pop.firstChild) {
+    host.appendChild(pop.firstChild);
+  }
+  pop.hidden = true;
+
+  // 绑定引擎三档卡片 <-> #selMethod 双向同步
+  document.querySelectorAll('#psEngineCards .engine-card').forEach((card) => {
+    card.onclick = () => {
+      const m = card.dataset.method;
+      if ($('selMethod')) {
+        $('selMethod').value = m;
+        $('selMethod').dispatchEvent(new Event('change'));
+      } else {
+        S.method = m;
+      }
+      syncPsEngineCards();
+    };
+  });
+  if ($('chkCv2')) {
+    $('chkCv2').addEventListener('change', syncPsEngineCards);
+  }
+  syncPsEngineCards();
+
+  // 顶栏预览与缩放按钮
+  $('btnViewSingle').onclick = () => { setPeekOrig(false); setCompare(false); };
+  $('btnViewSplit').onclick = () => { setPeekOrig(false); setCompare(true); };
+  const peekBtn = $('btnPeekOrig');
+  peekBtn.onpointerdown = (e) => { e.preventDefault(); setPeekOrig(true); };
+  const endPeek = () => { if (S.peekOrig) setPeekOrig(false); };
+  peekBtn.onpointerup = endPeek;
+  peekBtn.onpointerleave = endPeek;
+  peekBtn.onpointercancel = endPeek;
+
+  $('btnZoomFit').onclick = fitToWindow;
+  $('btnZoom100').onclick = zoomTo100;
+  $('btnZoomIn').onclick = () => zoomAt(cssW / 2, cssH / 2, 1.25);
+  $('btnZoomOut').onclick = () => zoomAt(cssW / 2, cssH / 2, 0.8);
+
+  // 底部停靠按钮
+  $('btnPsRun').onclick = runInpaint;
+  $('btnPsCancelDock').onclick = psCancel;
+  $('btnPsApplyDock').onclick = psApply;
+}
+
 async function initPsJob(jobId) {
   document.body.classList.add('ps-mode');
   $('psBadge').hidden = false;
-  $('psSep').hidden = false;
-  $('btnPsCancel').hidden = false;
-  $('btnPsApply').hidden = false;
-  $('btnPsCancel').onclick = psCancel;
-  $('btnPsApply').onclick = psApply;
+  $('psTopBar').hidden = false;
+  $('psInspector').hidden = false;
+  dockPsInspector();
+  resizeCanvas();
 
   loading(true, '正在载入 Photoshop 图层…');
   try {
     const j = await api(`/api/ps/${encodeURIComponent(jobId)}`);
     S.psJob = { jobId: j.job_id, depth: j.depth, iccName: j.icc_name };
     await adoptSession(j.session);
-    $('fdim').textContent = `${j.width} × ${j.height} px · ${j.depth}-bit · ${j.icc_name}`;
+    $('fdim').textContent = `${j.width} × ${j.height} · ${j.depth}-bit · ${j.icc_name}`;
     if (j.has_init_mask) {
       const bm = await loadBitmap(`/api/ps/${encodeURIComponent(jobId)}/init-mask`);
       S.mask.getContext('2d').drawImage(bm, 0, 0, S.mask.width, S.mask.height);
@@ -1808,6 +1925,7 @@ async function initPsJob(jobId) {
     } else if (S.samStatus && (S.samStatus.ready || S.samStatus.downloaded)) {
       setMode('sam');
     }
+    renderPsHistory();
     updateStatusHint();
   } catch (e) {
     toast('载入 Photoshop 图层失败：' + e.message, 'err');

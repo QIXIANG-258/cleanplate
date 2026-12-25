@@ -25,7 +25,7 @@
         "LABColor": false
       },
       "EnableInfo": "in (PSHOP_ImageMode, RGBMode, RGB48Mode)",
-      "PlugInMaxSize": [30000, 30000],
+      "PlugInMaxSize": [2000000, 2000000],
       "MonitorScalingAware": true,
       "FilterLayerSupport": true,
       "FilterCaseInfo": [
@@ -35,7 +35,7 @@
           "WriteOutsideSelection": false,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": false
+          "DontCopySourceToDestination": true
         },
         {
           "InputHandling": "InStraightData",
@@ -43,7 +43,7 @@
           "WriteOutsideSelection": true,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": false
+          "DontCopySourceToDestination": true
         },
         {
           "InputHandling": "InStraightData",
@@ -51,7 +51,7 @@
           "WriteOutsideSelection": false,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": false
+          "DontCopySourceToDestination": true
         },
         {
           "InputHandling": "InCantFilter",
@@ -59,7 +59,7 @@
           "WriteOutsideSelection": false,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": false
+          "DontCopySourceToDestination": true
         },
         {
           "InputHandling": "InCantFilter",
@@ -67,7 +67,7 @@
           "WriteOutsideSelection": true,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": false
+          "DontCopySourceToDestination": true
         },
         {
           "InputHandling": "InStraightData",
@@ -75,7 +75,7 @@
           "WriteOutsideSelection": false,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": false
+          "DontCopySourceToDestination": true
         },
         {
           "InputHandling": "InStraightData",
@@ -83,45 +83,9 @@
           "WriteOutsideSelection": true,
           "FiltersLayerMasks": false,
           "WorksWithBlankData": false,
-          "DontCopySourceToDestination": false
+          "DontCopySourceToDestination": true
         }
-      ],
-      "HasTerminology": {
-        "ClassID": "ClnP",
-        "EventID": "ClnP",
-        "ScopeString": "6b7e9d40-8a3f-4b5a-a2d1-2580c1ea0004"
-      },
-      "Terminology": {
-        "MajorVersion": 1,
-        "MinorVersion": 0,
-        "Language": 0,
-        "ScriptCode": 0,
-        "Suites": [
-          {
-            "SuiteName": "CleanPlate",
-            "SuiteID": "ClnP",
-            "SuiteLevel": 1,
-            "SuiteVersion": 1,
-            "SuiteDescription": "CleanPlate Local AI Object Removal",
-            "Events": [
-              {
-                "EventName": "CleanPlate",
-                "EventDescription": "Remove unwanted objects locally with CleanPlate AI",
-                "ClassID": "ClnP",
-                "EventType": "ClnP",
-                "ReplyType": "null",
-                "DirectParamType": "#ImR",
-                "DirectParamFlagBits": {
-                  "DirectParamOptional": true,
-                  "ListOfItems": false,
-                  "Enumerated": true,
-                  "ChangesState": true
-                }
-              }
-            ]
-          }
-        ]
-      }
+      ]
     }
   ]
 }

@@ -7,6 +7,7 @@
 #include <objbase.h>
 
 #include <algorithm>
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -26,6 +27,26 @@ namespace fs = std::filesystem;
 
 static HMODULE gDllModule = nullptr;
 
+// ------------------------------------------------------------------ 轻量诊断日志
+
+static void PluginLog(const char* fmt, ...) {
+    wchar_t tmp[MAX_PATH] = {};
+    if (GetTempPathW(MAX_PATH, tmp) == 0) return;
+    fs::path lp = fs::path(tmp) / L"CleanPlatePS.log";
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, lp.c_str(), L"a") != 0 || !f) return;
+
+    SYSTEMTIME st{};
+    GetLocalTime(&st);
+    fprintf(f, "[%02d:%02d:%02d.%03d] ", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fprintf(f, "\n");
+    fclose(f);
+}
+
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         gDllModule = hModule;
@@ -42,6 +63,14 @@ static VRect GetFilterRect32(FilterRecord* fr) {
     }
     VRect r{fr->filterRect.top, fr->filterRect.left, fr->filterRect.bottom, fr->filterRect.right};
     return r;
+}
+
+static VPoint GetImageSize32(FilterRecord* fr) {
+    if (fr->bigDocumentData && fr->bigDocumentData->PluginUsing32BitCoordinates) {
+        return fr->bigDocumentData->imageSize32;
+    }
+    VPoint p{fr->imageSize.v, fr->imageSize.h};
+    return p;
 }
 
 static void SetInRect32(FilterRecord* fr, const VRect& r) {
@@ -82,6 +111,9 @@ static void ClearRects(FilterRecord* fr) {
     SetInRect32(fr, z);
     SetOutRect32(fr, z);
     SetMaskRect32(fr, z);
+    fr->inRect = {0, 0, 0, 0};
+    fr->outRect = {0, 0, 0, 0};
+    fr->maskRect = {0, 0, 0, 0};
 }
 
 static HWND GetPsParentHwnd(FilterRecord* fr) {
@@ -122,6 +154,19 @@ static bool ReadBytes(const fs::path& p, std::vector<uint8_t>& out, size_t expec
     return ifs.gcount() == (std::streamsize)expected;
 }
 
+static void EnsureParamsHandle(FilterRecord* fr) {
+    if (!fr->parameters && fr->handleProcs && fr->handleProcs->newProc) {
+        fr->parameters = fr->handleProcs->newProc(sizeof(int32));
+        if (fr->parameters && fr->handleProcs->lockProc && fr->handleProcs->unlockProc) {
+            Ptr p = fr->handleProcs->lockProc(fr->parameters, FALSE);
+            if (p) {
+                *reinterpret_cast<int32*>(p) = 1;
+                fr->handleProcs->unlockProc(fr->parameters);
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------ 滤镜生命周期
 
 static void DoAbout(AboutRecord* ar) {
@@ -139,15 +184,44 @@ static void DoAbout(AboutRecord* ar) {
     );
 }
 
+static void DoParameters(FilterRecord* fr) {
+    EnsureParamsHandle(fr);
+}
+
 static void DoPrepare(FilterRecord* fr) {
+    EnsureParamsHandle(fr);
     fr->bufferSpace = 0;
     fr->bufferSpace64 = 0;
 }
 
 static void DoStart(FilterRecord* fr, int16* result) {
+    EnsureParamsHandle(fr);
     HWND parentHwnd = GetPsParentHwnd(fr);
 
+    const VPoint imgSz = GetImageSize32(fr);
+    const VRect rect = GetFilterRect32(fr);
+    const int32 W = rect.right - rect.left;
+    const int32 H = rect.bottom - rect.top;
+
+    PluginLog(
+        "DoStart: mode=%d depth=%d planes=%d inLayer=%d outLayer=%d case=%d haveMask=%d "
+        "bigDoc=%d img=(%d,%d) rect=(t=%d,l=%d,b=%d,r=%d -> %dx%d) tile=(%d,%d)/(%d,%d) "
+        "maxSpace=%d maxSpace64=%lld padSup=%d sampSup=%d adv=%p",
+        (int)fr->imageMode, (int)fr->depth, (int)fr->planes,
+        (int)fr->inLayerPlanes, (int)fr->outLayerPlanes,
+        (int)fr->filterCase, (int)fr->haveMask,
+        fr->bigDocumentData ? 1 : 0,
+        (int)imgSz.h, (int)imgSz.v,
+        (int)rect.top, (int)rect.left, (int)rect.bottom, (int)rect.right, (int)W, (int)H,
+        (int)fr->inTileWidth, (int)fr->inTileHeight,
+        (int)fr->outTileWidth, (int)fr->outTileHeight,
+        (int)fr->maxSpace, (long long)fr->maxSpace64,
+        (int)fr->supportsPadding, (int)fr->samplingSupport,
+        reinterpret_cast<void*>(fr->advanceState)
+    );
+
     if (fr->imageMode != plugInModeRGBColor && fr->imageMode != plugInModeRGB48) {
+        PluginLog("abort: unsupported imageMode=%d", (int)fr->imageMode);
         *result = filterBadMode;
         return;
     }
@@ -158,13 +232,10 @@ static void DoStart(FilterRecord* fr, int16* result) {
         return;
     }
     if (fr->planes < 3 || !fr->advanceState) {
+        PluginLog("abort: planes=%d advanceState=%p", (int)fr->planes, reinterpret_cast<void*>(fr->advanceState));
         *result = filterBadParameters;
         return;
     }
-
-    const VRect rect = GetFilterRect32(fr);
-    const int32 W = rect.right - rect.left;
-    const int32 H = rect.bottom - rect.top;
     if (W < 16 || H < 16) {
         ShowErrorBox(parentHwnd, "当前图层/选区尺寸太小（需至少 16×16 像素）。");
         *result = userCanceledErr;
@@ -178,13 +249,12 @@ static void DoStart(FilterRecord* fr, int16* result) {
         rgb8.resize(npix * 3);
         if (fr->haveMask) initMask.assign(npix, 0);
     } catch (...) {
+        PluginLog("abort: OOM allocating %zu bytes", npix * 3);
         *result = memFullErr;
         return;
     }
 
-    // 1) 按水平条带从 Photoshop 读取 RGB 三通道（以及可选的 PS 选区 maskData）
-    // 注意：在 ProtectedTransparencyNoSelection (Case 6) 下，PS 可能借 maskData 传递图层透明度而非用户选区，
-    // 所以仅在真正的“带选区” filterCase 下读取初始选区。
+    // 1) 按宿主推荐瓦片大小（通常 256×256）从 Photoshop 读取 RGB 三通道 + 可选选区
     const bool wantInitMask = fr->haveMask && (
         fr->filterCase == filterCaseFlatImageWithSelection ||
         fr->filterCase == filterCaseEditableTransparencyWithSelection ||
@@ -192,72 +262,101 @@ static void DoStart(FilterRecord* fr, int16* result) {
         fr->filterCase == 0
     );
 
-    const int32 kStrip = 256;
-    fr->inputRate = (int32)1 << 16;
-    fr->maskRate = (int32)1 << 16;
+    int32 tileW = (fr->inTileWidth > 0) ? (int32)fr->inTileWidth : 256;
+    int32 tileH = (fr->inTileHeight > 0) ? (int32)fr->inTileHeight : 256;
+    tileW = std::clamp<int32>(tileW, 64, 512);
+    tileH = std::clamp<int32>(tileH, 64, 512);
+
+    if (fr->supportsPadding) {
+        fr->inputPadding = plugInWantsEdgeReplication;
+        fr->outputPadding = plugInDoesNotWantPadding;
+        fr->maskPadding = 0;
+    }
+    if (fr->samplingSupport) {
+        fr->inputRate = (int32)1 << 16;
+        fr->maskRate = (int32)1 << 16;
+    }
+
     VRect emptyRect{0, 0, 0, 0};
     SetOutRect32(fr, emptyRect);
+    fr->outLoPlane = 0;
+    fr->outHiPlane = 0;
 
     size_t selectedCount = 0;
-    for (int32 y0 = 0; y0 < H; y0 += kStrip) {
-        const int32 y1 = std::min<int32>(H, y0 + kStrip);
-        VRect strip{rect.top + y0, rect.left, rect.top + y1, rect.right};
+    for (int32 y0 = 0; y0 < H; y0 += tileH) {
+        const int32 y1 = std::min<int32>(H, y0 + tileH);
+        for (int32 x0 = 0; x0 < W; x0 += tileW) {
+            const int32 x1 = std::min<int32>(W, x0 + tileW);
+            VRect tile{rect.top + y0, rect.left + x0, rect.top + y1, rect.left + x1};
 
-        for (int16 plane = 0; plane < 3; ++plane) {
-            SetInRect32(fr, strip);
-            fr->inLoPlane = plane;
-            fr->inHiPlane = plane;
-            if (wantInitMask && plane == 0) {
-                SetMaskRect32(fr, strip);
-            } else {
-                SetMaskRect32(fr, emptyRect);
-            }
-
-            *result = fr->advanceState();
-            if (*result != noErr) {
-                ClearRects(fr);
-                return;
-            }
-            if (!fr->inData) {
-                ClearRects(fr);
-                *result = filterBadParameters;
-                return;
-            }
-
-            const int32 rows = y1 - y0;
-            for (int32 dy = 0; dy < rows; ++dy) {
-                const size_t rowIdx = (size_t)(y0 + dy) * (size_t)W;
-                if (depth == 8) {
-                    const uint8_t* src = reinterpret_cast<const uint8_t*>(fr->inData) + (size_t)dy * (size_t)fr->inRowBytes;
-                    for (int32 x = 0; x < W; ++x) {
-                        rgb8[(rowIdx + (size_t)x) * 3 + (size_t)plane] = src[x];
-                    }
+            for (int16 plane = 0; plane < 3; ++plane) {
+                SetInRect32(fr, tile);
+                fr->inLoPlane = plane;
+                fr->inHiPlane = plane;
+                SetOutRect32(fr, emptyRect);
+                fr->outLoPlane = 0;
+                fr->outHiPlane = 0;
+                if (wantInitMask && plane == 0) {
+                    SetMaskRect32(fr, tile);
                 } else {
-                    // Photoshop 内部 16 位像素范围为 0..32768（非 65535）
-                    const uint16_t* src = reinterpret_cast<const uint16_t*>(
-                        reinterpret_cast<const uint8_t*>(fr->inData) + (size_t)dy * (size_t)fr->inRowBytes
-                    );
-                    for (int32 x = 0; x < W; ++x) {
-                        uint32_t v = src[x];
-                        if (v > 32768u) v = 32768u;
-                        rgb8[(rowIdx + (size_t)x) * 3 + (size_t)plane] = (uint8_t)((v * 255u + 16384u) / 32768u);
-                    }
+                    SetMaskRect32(fr, emptyRect);
                 }
 
-                if (wantInitMask && plane == 0 && fr->maskData) {
-                    const uint8_t* msrc = reinterpret_cast<const uint8_t*>(fr->maskData) + (size_t)dy * (size_t)fr->maskRowBytes;
-                    for (int32 x = 0; x < W; ++x) {
-                        uint8_t mv = msrc[x];
-                        initMask[rowIdx + (size_t)x] = mv;
-                        if (mv > 8) selectedCount++;
+                *result = fr->advanceState();
+                if (*result != noErr) {
+                    PluginLog(
+                        "READ advanceState failed: err=%d plane=%d tile=(t=%d,l=%d,b=%d,r=%d)",
+                        (int)*result, (int)plane,
+                        (int)tile.top, (int)tile.left, (int)tile.bottom, (int)tile.right
+                    );
+                    ClearRects(fr);
+                    return;
+                }
+                if (!fr->inData) {
+                    PluginLog("READ inData NULL at plane=%d tile=(%d,%d,%d,%d)",
+                              (int)plane, (int)tile.top, (int)tile.left, (int)tile.bottom, (int)tile.right);
+                    ClearRects(fr);
+                    *result = filterBadParameters;
+                    return;
+                }
+
+                const int32 rows = y1 - y0;
+                const int32 cols = x1 - x0;
+                for (int32 dy = 0; dy < rows; ++dy) {
+                    const size_t rowBase = (size_t)(y0 + dy) * (size_t)W + (size_t)x0;
+                    if (depth == 8) {
+                        const uint8_t* src = reinterpret_cast<const uint8_t*>(fr->inData) + (size_t)dy * (size_t)fr->inRowBytes;
+                        for (int32 dx = 0; dx < cols; ++dx) {
+                            rgb8[(rowBase + (size_t)dx) * 3 + (size_t)plane] = src[dx];
+                        }
+                    } else {
+                        // Photoshop 内部 16 位像素范围为 0..32768（非 65535）
+                        const uint16_t* src = reinterpret_cast<const uint16_t*>(
+                            reinterpret_cast<const uint8_t*>(fr->inData) + (size_t)dy * (size_t)fr->inRowBytes
+                        );
+                        for (int32 dx = 0; dx < cols; ++dx) {
+                            uint32_t v = src[dx];
+                            if (v > 32768u) v = 32768u;
+                            rgb8[(rowBase + (size_t)dx) * 3 + (size_t)plane] = (uint8_t)((v * 255u + 16384u) / 32768u);
+                        }
+                    }
+
+                    if (wantInitMask && plane == 0 && fr->maskData) {
+                        const uint8_t* msrc = reinterpret_cast<const uint8_t*>(fr->maskData) + (size_t)dy * (size_t)fr->maskRowBytes;
+                        for (int32 dx = 0; dx < cols; ++dx) {
+                            uint8_t mv = msrc[dx];
+                            initMask[rowBase + (size_t)dx] = mv;
+                            if (mv > 8) selectedCount++;
+                        }
                     }
                 }
             }
         }
     }
     ClearRects(fr);
-    // 排除 Ctrl+A 全选（>= 98% 画布）误涂满整张照片
     const bool hasAnySelection = wantInitMask && selectedCount > 0 && selectedCount < (npix * 98 / 100);
+    PluginLog("READ OK: %dx%d depth=%d selectedCount=%zu hasInitSel=%d",
+              (int)W, (int)H, depth, selectedCount, hasAnySelection ? 1 : 0);
 
     // 2) 建立临时目录并写出原始像素 / 选区 / ICC 色彩配置
     const std::string jobId = MakeJobId();
@@ -287,7 +386,6 @@ static void DoStart(FilterRecord* fr, int16* result) {
         return;
     }
 
-    // 释放读入缓冲区前，先准备 mask & ICC
     std::wstring maskArg;
     if (hasAnySelection && WriteBytes(inMaskPath, initMask.data(), initMask.size())) {
         maskArg = inMaskPath.wstring();
@@ -306,13 +404,13 @@ static void DoStart(FilterRecord* fr, int16* result) {
         }
     }
 
-    // 释放输入副本以降低 PS 进程峰值内存
     rgb8.clear();
     rgb8.shrink_to_fit();
 
     // 3) 确保本地 CleanPlate 后端在线（未启动时自动静默拉起）
     std::string err;
     if (!cleanplate::EnsureBackendRunning(gDllModule, parentHwnd, err)) {
+        PluginLog("EnsureBackendRunning failed: %s", err.c_str());
         ShowErrorBox(parentHwnd, err);
         *result = userCanceledErr;
         return;
@@ -333,12 +431,14 @@ static void DoStart(FilterRecord* fr, int16* result) {
 
     cleanplate::PsOpenResponse resp = cleanplate::OpenPsJob(req);
     if (!resp.ok) {
+        PluginLog("OpenPsJob failed: %s", resp.error.c_str());
         ShowErrorBox(parentHwnd, resp.error);
         *result = userCanceledErr;
         return;
     }
+    PluginLog("OpenPsJob OK: jobId=%s url=%s", resp.jobId.c_str(), resp.uiUrl.c_str());
 
-    // 5) 弹出原生暗色 Edge WebView2 模态工作台（像 Nik / Imagenomic 一样阻塞至应用或取消）
+    // 5) 弹出原生暗色 Edge WebView2 模态工作台
     std::string uiErr;
     cleanplate::ModalOutcome outcome = cleanplate::RunWebViewModal(
         gDllModule,
@@ -347,6 +447,7 @@ static void DoStart(FilterRecord* fr, int16* result) {
         cleanplate::Utf8ToWide(resp.uiUrl),
         uiErr
     );
+    PluginLog("Modal finished: outcome=%d err=%s", (int)outcome, uiErr.c_str());
 
     if (outcome == cleanplate::ModalOutcome::Error) {
         cleanplate::CancelPsJob(resp.jobId);
@@ -361,7 +462,7 @@ static void DoStart(FilterRecord* fr, int16* result) {
         return;
     }
 
-    // 6) 读回修复结果与精确改动掩膜，写回 Photoshop（仅改 changed_mask > 0 的像素！）
+    // 6) 读回修复结果与精确改动掩膜，按瓦片写回 Photoshop（未改动像素严格直通原 src！）
     std::vector<uint8_t> outRgb;
     std::vector<uint8_t> changedMask;
     if (!ReadBytes(outRgbPath, outRgb, npix * 3) || !ReadBytes(outMaskPath, changedMask, npix)) {
@@ -370,56 +471,65 @@ static void DoStart(FilterRecord* fr, int16* result) {
         return;
     }
 
-    // 同时请求 inRect 与 outRect，未改动像素显式直通原 src（含 16 位原始精度 0..32768），
-    // 不依赖宿主预拷贝，确保选区外 100% bit 级不变！
-    for (int32 y0 = 0; y0 < H; y0 += kStrip) {
-        const int32 y1 = std::min<int32>(H, y0 + kStrip);
-        VRect strip{rect.top + y0, rect.left, rect.top + y1, rect.right};
+    int32 outTileW = (fr->outTileWidth > 0) ? (int32)fr->outTileWidth : tileW;
+    int32 outTileH = (fr->outTileHeight > 0) ? (int32)fr->outTileHeight : tileH;
+    outTileW = std::clamp<int32>(outTileW, 64, 512);
+    outTileH = std::clamp<int32>(outTileH, 64, 512);
 
-        for (int16 plane = 0; plane < 3; ++plane) {
-            SetInRect32(fr, strip);
-            fr->inLoPlane = plane;
-            fr->inHiPlane = plane;
-            SetMaskRect32(fr, emptyRect);
-            SetOutRect32(fr, strip);
-            fr->outLoPlane = plane;
-            fr->outHiPlane = plane;
+    for (int32 y0 = 0; y0 < H; y0 += outTileH) {
+        const int32 y1 = std::min<int32>(H, y0 + outTileH);
+        for (int32 x0 = 0; x0 < W; x0 += outTileW) {
+            const int32 x1 = std::min<int32>(W, x0 + outTileW);
+            VRect tile{rect.top + y0, rect.left + x0, rect.top + y1, rect.left + x1};
 
-            *result = fr->advanceState();
-            if (*result != noErr) {
-                ClearRects(fr);
-                return;
-            }
-            if (!fr->inData || !fr->outData) {
-                ClearRects(fr);
-                *result = filterBadParameters;
-                return;
-            }
+            for (int16 plane = 0; plane < 3; ++plane) {
+                SetInRect32(fr, tile);
+                fr->inLoPlane = plane;
+                fr->inHiPlane = plane;
+                SetMaskRect32(fr, emptyRect);
+                SetOutRect32(fr, tile);
+                fr->outLoPlane = plane;
+                fr->outHiPlane = plane;
 
-            const int32 rows = y1 - y0;
-            for (int32 dy = 0; dy < rows; ++dy) {
-                const size_t rowIdx = (size_t)(y0 + dy) * (size_t)W;
-                if (depth == 8) {
-                    const uint8_t* src = reinterpret_cast<const uint8_t*>(fr->inData) + (size_t)dy * (size_t)fr->inRowBytes;
-                    uint8_t* dst = reinterpret_cast<uint8_t*>(fr->outData) + (size_t)dy * (size_t)fr->outRowBytes;
-                    for (int32 x = 0; x < W; ++x) {
-                        const size_t idx = rowIdx + (size_t)x;
-                        dst[x] = changedMask[idx] ? outRgb[idx * 3 + (size_t)plane] : src[x];
-                    }
-                } else {
-                    const uint16_t* src = reinterpret_cast<const uint16_t*>(
-                        reinterpret_cast<const uint8_t*>(fr->inData) + (size_t)dy * (size_t)fr->inRowBytes
-                    );
-                    uint16_t* dst = reinterpret_cast<uint16_t*>(
-                        reinterpret_cast<uint8_t*>(fr->outData) + (size_t)dy * (size_t)fr->outRowBytes
-                    );
-                    for (int32 x = 0; x < W; ++x) {
-                        const size_t idx = rowIdx + (size_t)x;
-                        if (changedMask[idx]) {
-                            uint32_t v8 = outRgb[idx * 3 + (size_t)plane];
-                            dst[x] = (uint16_t)((v8 * 32768u + 127u) / 255u);
-                        } else {
-                            dst[x] = src[x];
+                *result = fr->advanceState();
+                if (*result != noErr) {
+                    PluginLog("WRITE advanceState failed: err=%d plane=%d", (int)*result, (int)plane);
+                    ClearRects(fr);
+                    return;
+                }
+                if (!fr->inData || !fr->outData) {
+                    PluginLog("WRITE inData=%p outData=%p", fr->inData, fr->outData);
+                    ClearRects(fr);
+                    *result = filterBadParameters;
+                    return;
+                }
+
+                const int32 rows = y1 - y0;
+                const int32 cols = x1 - x0;
+                for (int32 dy = 0; dy < rows; ++dy) {
+                    const size_t rowBase = (size_t)(y0 + dy) * (size_t)W + (size_t)x0;
+                    if (depth == 8) {
+                        const uint8_t* src = reinterpret_cast<const uint8_t*>(fr->inData) + (size_t)dy * (size_t)fr->inRowBytes;
+                        uint8_t* dst = reinterpret_cast<uint8_t*>(fr->outData) + (size_t)dy * (size_t)fr->outRowBytes;
+                        for (int32 dx = 0; dx < cols; ++dx) {
+                            const size_t idx = rowBase + (size_t)dx;
+                            dst[dx] = changedMask[idx] ? outRgb[idx * 3 + (size_t)plane] : src[dx];
+                        }
+                    } else {
+                        const uint16_t* src = reinterpret_cast<const uint16_t*>(
+                            reinterpret_cast<const uint8_t*>(fr->inData) + (size_t)dy * (size_t)fr->inRowBytes
+                        );
+                        uint16_t* dst = reinterpret_cast<uint16_t*>(
+                            reinterpret_cast<uint8_t*>(fr->outData) + (size_t)dy * (size_t)fr->outRowBytes
+                        );
+                        for (int32 dx = 0; dx < cols; ++dx) {
+                            const size_t idx = rowBase + (size_t)dx;
+                            if (changedMask[idx]) {
+                                uint32_t v8 = outRgb[idx * 3 + (size_t)plane];
+                                dst[dx] = (uint16_t)((v8 * 32768u + 127u) / 255u);
+                            } else {
+                                dst[dx] = src[dx];
+                            }
                         }
                     }
                 }
@@ -429,6 +539,7 @@ static void DoStart(FilterRecord* fr, int16* result) {
 
     ClearRects(fr);
     *result = noErr;
+    PluginLog("WRITE OK: applied cleanly");
 }
 
 extern "C" __declspec(dllexport) void PluginMain(
@@ -441,6 +552,7 @@ extern "C" __declspec(dllexport) void PluginMain(
     *result = noErr;
 
     try {
+        PluginLog("PluginMain selector=%d fr=%p", (int)selector, reinterpret_cast<void*>(filterRecord));
         if (selector == filterSelectorAbout) {
             DoAbout(reinterpret_cast<AboutRecord*>(filterRecord));
             return;
@@ -455,6 +567,7 @@ extern "C" __declspec(dllexport) void PluginMain(
 
         switch (selector) {
             case filterSelectorParameters:
+                DoParameters(filterRecord);
                 break;
             case filterSelectorPrepare:
                 DoPrepare(filterRecord);
@@ -470,7 +583,9 @@ extern "C" __declspec(dllexport) void PluginMain(
             default:
                 break;
         }
+        PluginLog("PluginMain selector=%d exit result=%d", (int)selector, (int)*result);
     } catch (...) {
+        PluginLog("PluginMain selector=%d EXCEPTION", (int)selector);
         *result = -1;
     }
 }

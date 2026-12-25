@@ -32,10 +32,10 @@ _ALLOW_PATTERNS = ["config.json", "model.safetensors", "preprocessor_config.json
 
 
 def _has_transformers_sam2() -> bool:
-    try:
-        import transformers  # noqa: F401
+    import importlib.util
 
-        return hasattr(transformers, "Sam2Model")
+    try:
+        return importlib.util.find_spec("transformers.models.sam2") is not None
     except Exception:  # noqa: BLE001
         return False
 
