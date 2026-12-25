@@ -259,28 +259,30 @@
   <div class="modal-box">
     <div class="modal-head">
       <span class="mh-title">打开图片</span>
-      <span class="modal-head-hint" id="modalHint">←→↑↓ 选择 · Enter 打开 · 双击直接打开 · Esc 关闭</span>
+      <span class="modal-head-hint" id="modalHint">单击固定选中 · 双击 / Enter / 右下角按钮打开 · Backspace 上一级 · Esc 关闭</span>
+      <button class="btn-mini btn-open-head" id="btnOpenHead" hidden disabled>打开选中</button>
       <button class="btn-mini" id="btnTogglePreview" title="显示 / 隐藏右侧大图">隐藏大图</button>
       <button class="x" id="btnCloseFiles">×</button>
     </div>
     <div class="modal-path">
-      <button class="btn-mini" id="btnUp" title="上一级">↑</button>
-      <input type="text" id="pathInput" spellcheck="false">
+      <button class="btn-mini" id="btnUp" title="上一级 (Backspace)">↑</button>
+      <input type="text" id="pathInput" spellcheck="false" placeholder="输入目录路径或图片路径（支持带引号粘贴）">
       <button class="btn-mini" id="btnGo" title="前往">前往</button>
+      <button class="btn-mini" id="btnRefreshDir" title="刷新当前目录">↻</button>
     </div>
     <div class="modal-roots" id="roots"></div>
 
     <div class="modal-split" id="modalSplit">
-      <!-- 左：文件区（列表 / 缩略图两种模式切换） -->
+      <!-- 左：缩略图网格 -->
       <div class="modal-list" id="fileList" tabindex="0"></div>
 
       <!-- 右：大图预览 -->
       <div class="modal-preview">
         <div class="pv-stage" id="pvStage">
-          <img id="pvImg" alt="" hidden>
+          <img id="pvImg" alt="" hidden title="双击直接打开这张图片">
           <div class="pv-hint" id="pvHint">
-            <div class="pv-hint-big">把鼠标移到文件名上</div>
-            <div>右边这里就会显示大图<br>方便挑出想修的那张</div>
+            <div class="pv-hint-big">单击左侧缩略图选中</div>
+            <div>选中后会固定在右侧预览大图<br>双击图片或点右下角「打开这张」即可开始修复</div>
           </div>
         </div>
         <div class="pv-meta" id="pvMeta" hidden>

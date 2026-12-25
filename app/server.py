@@ -18,7 +18,7 @@ from loguru import logger
 
 from . import __version__, config
 from .engine import InpaintEngine
-from .imaging import list_dirs, list_images, mask_from_alpha, prune_cache, render_scaled
+from .imaging import list_dir_entries, mask_from_alpha, prune_cache, render_scaled
 from .sam2 import Sam2Engine
 from .select import encode_mask_rgba, select_box, select_wand
 from .session import SessionManager
@@ -128,20 +128,39 @@ def api_fs_roots():
 
 @app.get("/api/fs/list")
 def api_fs_list(path: str = Query(..., description="要列出的目录")):
-    p = Path(path)
+    raw = (path or "").strip().strip('"').strip("'")
+    if not raw:
+        raise HTTPException(400, "请输入目录路径")
+    # Windows 下单独输入 "D:" 会被 Path 解析成 D 盘当前工作目录，补成 "D:\"
+    if len(raw) == 2 and raw[1] == ":" and raw[0].isalpha():
+        raw = raw + "\\"
+    p = Path(raw)
+    focus_path = None
+    if p.exists() and p.is_file():
+        if p.suffix.lower() in config.IMAGE_EXTS:
+            focus_path = str(p.resolve())
+            p = p.parent
+        else:
+            raise HTTPException(400, f"不是目录或支持的图片文件：{raw}")
     if not p.exists() or not p.is_dir():
-        raise HTTPException(404, f"目录不存在：{path}")
+        raise HTTPException(404, f"目录不存在：{raw}")
     try:
-        parent = str(p.parent) if p.parent != p else None
+        p_res = p.resolve()
+        parent = str(p_res.parent) if p_res.parent != p_res else None
+        dirs, images, truncated = list_dir_entries(p_res, limit=2000)
         return {
             "ok": True,
-            "path": str(p),
+            "path": str(p_res),
             "parent": parent,
-            "dirs": list_dirs(p),
-            "images": list_images(p)[:2000],
+            "dirs": dirs,
+            "images": images,
+            "truncated": truncated,
+            "focus_path": focus_path,
         }
     except PermissionError as e:
         raise HTTPException(403, f"没有权限读取该目录：{e}") from e
+    except OSError as e:
+        raise HTTPException(400, f"无法读取该目录：{e}") from e
 
 
 def _checked_image(path: str) -> Path:

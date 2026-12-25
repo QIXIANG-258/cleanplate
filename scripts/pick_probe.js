@@ -250,8 +250,8 @@ function getJSON(url) {
     await sleep(450);
     ok(await ev(`document.getElementById('pvName').textContent`) === pv2, '← 能退回来');
 
-    // ---------- 点一个格子 ----------
-    log('\n[5] 点缩略图选中');
+    // ---------- 点一个格子并验证鼠标移走不抢选 ----------
+    log('\n[5] 点缩略图固定选中（鼠标划过别的图绝不抢占）');
     const before = await ev(`document.getElementById('pvName').textContent`);
     const tg = await cellCenter(5);
     await clickAt(tg.x, tg.y);
@@ -259,11 +259,69 @@ function getJSON(url) {
     log(`    ${before}  ->  ${tg.name}`);
     ok(true, '点缩略图能选中并联动预览');
 
+    // 把鼠标移到另一张图上悬停 350ms：以前 hoverTimer(110ms) 会把选区抢走
+    const other = await cellCenter(0);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: other.x, y: other.y });
+    await sleep(350);
+    const afterHover = await ev(`JSON.stringify({
+      pv: document.getElementById('pvName').textContent,
+      selName: document.querySelector('#fileList .row-item.sel .rn')?.textContent || ''
+    })`);
+    const ah = JSON.parse(afterHover);
+    ok(ah.pv === tg.name && ah.selName === tg.name, '鼠标移到其他缩略图后，已选照片保持固定不被抢走',
+      `pv=${ah.pv} sel=${ah.selName}`);
+
+    // ---------- 点「打开这张」按钮 ----------
+    log('\n[5b] 点击「打开这张」按钮打开选中图片');
+    await clickEl('#btnOpenSelected');
+    await waitFor(`S && S.session !== null && S.img !== null && document.getElementById('loading').hidden === true && document.getElementById('modalFiles').hidden === true`,
+      '点「打开这张」后建立会话并关窗', 20000);
+    const openedByBtn = await ev(`S.session.name`);
+    ok(openedByBtn === tg.name, '「打开这张」按钮成功打开已固定的那张图', `→ ${openedByBtn}`);
+
+    // 重新打开弹窗测试目录跳转、带引号路径和隐藏大图
+    await pressKey('o', 'KeyO', 79, 2);
+    await waitFor(`document.getElementById('modalFiles').hidden === false && document.querySelectorAll('#fileList .row-item.file').length >= 6 && !document.getElementById('btnUp').disabled`,
+      '重新打开选片弹窗', 10000);
+    await sleep(200);
+
+    // ---------- 目录导航：↑ 上级目录 + 自动跳过子文件夹选中首张图片 + 带引号路径 ----------
+    log('\n[5c] 目录导航（↑ 上级 / 跳过子文件夹自动选图 / 地址栏编辑与引号路径）');
+    await clickEl('#btnUp');
+    await waitFor(`document.getElementById('pathInput').value.toLowerCase().endsWith('samples')`,
+      '点 ↑ 进入上级 samples 目录', 10000);
+    const upInfo = JSON.parse(await ev(`JSON.stringify({
+      dir: document.getElementById('pathInput').value,
+      selKind: document.querySelector('#fileList .row-item.sel')?.dataset.kind || '',
+      hasSubdir: document.querySelectorAll('#fileList .row-item[data-kind="dir"]').length > 0
+    })`));
+    ok(upInfo.hasSubdir && upInfo.selKind === 'file',
+      '含子文件夹的目录自动跳过文件夹选中首张图片', `kind=${upInfo.selKind}`);
+
+    // 地址栏里按方向键不能抢走左侧网格选中项，并支持粘贴带双引号的路径回车跳转
+    const selBeforeEdit = await ev(`document.getElementById('pvName').textContent`);
+    await clickEl('#pathInput');
+    await pressKey('ArrowLeft', 'ArrowLeft', 37);
+    await sleep(150);
+    const selAfterArrowInInput = await ev(`document.getElementById('pvName').textContent`);
+    ok(selAfterArrowInInput === selBeforeEdit, '地址栏编辑时按方向键不干扰左侧选中项');
+
+    await ev(`(() => {
+      const inp = document.getElementById('pathInput');
+      inp.value = '"' + ${JSON.stringify(DIR)} + '"';
+      inp.focus();
+    })()`);
+    await pressKey('Enter', 'Enter', 13);
+    await waitFor(`document.getElementById('pathInput').value.toLowerCase().endsWith('pick-test') && document.querySelectorAll('#fileList .row-item.file').length >= 6`,
+      '粘贴带双引号路径按 Enter 返回 pick-test', 10000);
+    ok(true, '地址栏支持带双引号路径并正常跳转');
+
     // ---------- 隐藏大图 ----------
     log('\n[6] 隐藏 / 显示大图');
     await clickEl('#btnTogglePreview');
     await sleep(350);
     const hidden = await ev(`getComputedStyle(document.querySelector('.modal-preview')).display === 'none'`);
+    const headOpenVisible = await ev(`document.getElementById('btnOpenHead').hidden === false`);
     const listW = await ev(`Math.round(document.getElementById('fileList').getBoundingClientRect().width)`);
     const colsWide = await ev(`(() => {
       const rows = document.querySelectorAll('#fileList .row-item');
@@ -272,6 +330,7 @@ function getJSON(url) {
       return n;
     })()`);
     ok(hidden, '大图区已隐藏');
+    ok(headOpenVisible, '隐藏大图后顶栏露出「打开这张」按钮');
     ok(listW > 900, '隐藏后网格铺满宽度', `→ ${listW}px`);
     ok(colsWide > gridInfo.cols, '铺满后一屏能放更多格', `→ ${colsWide} 列`);
     await clickEl('#btnTogglePreview');
@@ -282,7 +341,8 @@ function getJSON(url) {
     log('\n[7] 双击打开一张');
     const t2 = await cellCenter(2);
     await clickAt(t2.x, t2.y, 2);
-    await waitFor(`S && S.session !== null`, '会话建立', 20000);
+    await waitFor(`S && S.session !== null && S.img !== null && document.getElementById('loading').hidden === true && S.session.name === ${JSON.stringify(t2.name)} && document.getElementById('modalFiles').hidden === true`,
+      '双击后会话切换并关窗', 20000);
     const opened = await ev(`JSON.stringify({ name: S.session.name, w: S.session.width, h: S.session.height,
                                               modal: document.getElementById('modalFiles').hidden })`);
     const op = JSON.parse(opened);

@@ -870,12 +870,70 @@ let curDir = '';
 let files = [];            // 当前目录的图片
 let lastListing = null;    // 最近一次目录列表
 let rowEls = [];           // 当前所有格子（按 DOM 顺序），键盘导航用
-let selRow = -1;           // 选中格子在 rowEls 里的下标
-let previewToken = 0;      // 防止快速划过时旧请求把新图盖掉
-let hoverTimer = null;
+let selRow = -1;           // 固定选中的格子下标（只由点击或方向键改变，鼠标划过绝不抢占）
+let previewToken = 0;      // 防止慢图回包把当前预览盖掉
+let listToken = 0;         // 防止快速切换目录时旧请求回包覆盖新目录
 let thumbObserver = null;
 
+function normPath(p) {
+  return String(p || '').replace(/[\\/]+$/, '').toLowerCase();
+}
+
+function parentDirOf(p) {
+  const s = String(p || '').trim().replace(/[\\/]+$/, '');
+  const idx = Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/'));
+  if (idx < 0) return '';
+  if (idx === 2 && s[1] === ':') return s.slice(0, 3);  // "D:\foo" -> "D:\"
+  return s.slice(0, idx) || '';
+}
+
+function syncRootChips() {
+  const cur = normPath(curDir);
+  document.querySelectorAll('#roots .root-chip').forEach((b) => {
+    b.classList.toggle('on', !!cur && normPath(b.dataset.path) === cur);
+  });
+}
+
+function syncOpenAction() {
+  const el = (selRow >= 0 && selRow < rowEls.length) ? rowEls[selRow] : null;
+  const isFile = !!(el && el._fileIdx >= 0);
+  const isDir = !!(el && el._fileIdx < 0 && el.dataset.path);
+  const btn = $('btnOpenSelected');
+  if (btn) {
+    btn.disabled = !(isFile || isDir);
+    btn.textContent = isDir ? '进入文件夹' : '打开这张';
+  }
+  const headBtn = $('btnOpenHead');
+  if (headBtn) {
+    const noPreview = modalSplit.classList.contains('no-preview');
+    headBtn.hidden = !noPreview;
+    headBtn.disabled = !(isFile || isDir);
+    headBtn.textContent = isDir ? '进入选中文件夹' : '打开这张';
+  }
+}
+
+function openSelected() {
+  if (selRow < 0 || selRow >= rowEls.length) return;
+  const el = rowEls[selRow];
+  if (el._fileIdx >= 0 && files[el._fileIdx]) {
+    openPath(files[el._fileIdx].path);
+  } else if (el.dataset.path) {
+    listDir(el.dataset.path);
+  }
+}
+
+function closeFileModal() {
+  fileModal.hidden = true;
+  previewToken++;
+  listToken++;
+  if (thumbObserver) {
+    thumbObserver.disconnect();
+    thumbObserver = null;
+  }
+}
+
 async function openFileModal() {
+  if (!$('loading').hidden) return;
   fileModal.hidden = false;
   if (!$('roots').children.length) {
     try {
@@ -886,6 +944,7 @@ async function openFileModal() {
         b.className = 'root-chip';
         b.textContent = it.name;
         b.title = it.path;
+        b.dataset.path = it.path;
         b.onclick = () => listDir(it.path);
         $('roots').appendChild(b);
       });
@@ -895,40 +954,98 @@ async function openFileModal() {
   fileListEl.focus();
 }
 
-function resetPreview() {
+function setPvHint(title, lines) {
+  const hint = $('pvHint');
+  hint.hidden = false;
+  hint.textContent = '';
+  const big = document.createElement('div');
+  big.className = 'pv-hint-big';
+  big.textContent = title;
+  const sub = document.createElement('div');
+  (Array.isArray(lines) ? lines : [lines]).forEach((line, idx) => {
+    if (idx > 0) sub.appendChild(document.createElement('br'));
+    sub.appendChild(document.createTextNode(line));
+  });
+  hint.append(big, sub);
+}
+
+function resetPreview(title, desc) {
   previewToken++;
   $('pvImg').hidden = true;
   $('pvImg').removeAttribute('src');
   $('pvMeta').hidden = true;
-  const hint = $('pvHint');
-  hint.hidden = false;
-  hint.innerHTML = '<div class="pv-hint-big">把鼠标移到文件名上</div>'
-                 + '<div>右边这里就会显示大图<br>方便挑出想修的那张</div>';
+  setPvHint(
+    title || '单击左侧缩略图选中',
+    desc || ['选中后会固定在右侧预览大图', '双击图片或点右下角「打开这张」即可开始修复'],
+  );
   document.querySelector('.modal-preview').classList.remove('busy');
+  syncOpenAction();
 }
 
 async function listDir(path) {
-  fileListEl.innerHTML = '<div class="empty-note">读取中…</div>';
-  files = [];
-  lastListing = null;
-  selRow = -1;
-  resetPreview();
+  const tok = ++listToken;
+  const hadListing = !!lastListing;
+  if (!hadListing) {
+    fileListEl.innerHTML = '<div class="empty-note">读取中…</div>';
+  }
   try {
-    let target = path;
+    let target = (path || '').trim().replace(/^["']|["']$/g, '');
     if (!target) {
       const roots = await api('/api/fs/roots');
+      if (tok !== listToken) return;
       const pic = roots.items.find((i) => i.name === '图片') || roots.items[0];
       target = pic.path;
     }
     const j = await api(`/api/fs/list?path=${encodeURIComponent(target)}`);
+    if (tok !== listToken) return;
     curDir = j.path;
     $('pathInput').value = j.path;
+    $('btnUp').disabled = !j.parent;
     lastListing = j;
+    selRow = -1;
+    resetPreview();
     renderRows();
-    if (files.length) selectRow(1, false);   // 自动预览第一张（0 通常是「上级目录」）
+    syncRootChips();
+
+    // 优先选中用户粘贴定位的指定文件；否则选中第一张真正的图片（不再硬编码下标 1）
+    let initPos = -1;
+    if (j.focus_path) {
+      const fp = normPath(j.focus_path);
+      initPos = rowEls.findIndex((r) => r._fileIdx >= 0 && normPath(r.dataset.path) === fp);
+    }
+    if (initPos < 0) {
+      initPos = rowEls.findIndex((r) => r._fileIdx >= 0);
+    }
+    if (initPos >= 0) {
+      selectRow(initPos, !!j.focus_path);
+    } else if (j.dirs.length) {
+      resetPreview('这个目录里没有图片', `有 ${j.dirs.length} 个子文件夹，单击左侧文件夹进入`);
+    } else {
+      resetPreview('空目录', '这里没有子文件夹或支持的图片文件');
+    }
+    if (j.truncated) {
+      toast('目录图片超过 2000 张，仅显示前 2000 张', 'ok');
+    }
+    if (document.activeElement === $('pathInput')) {
+      fileListEl.focus();
+    }
   } catch (e) {
-    fileListEl.className = 'modal-list';
-    fileListEl.innerHTML = `<div class="empty-note">读取失败：${e.message}</div>`;
+    if (tok !== listToken) return;
+    toast(`无法打开目录：${e.message}`, 'err');
+    if (curDir) $('pathInput').value = curDir;
+    if (!hadListing) {
+      files = [];
+      rowEls = [];
+      selRow = -1;
+      fileListEl.className = 'modal-list';
+      fileListEl.textContent = '';
+      const note = document.createElement('div');
+      note.className = 'empty-note';
+      note.textContent = `读取失败：${e.message}`;
+      fileListEl.appendChild(note);
+      $('btnUp').disabled = !parentDirOf(curDir);
+      resetPreview('读取目录失败', '请检查路径或点击上方快捷目录');
+    }
   }
 }
 
@@ -952,13 +1069,6 @@ function renderRows() {
     body.innerHTML = '<div class="empty-note">这个目录里没有子目录或图片</div>';
   }
   watchThumbs();
-
-  // 重建后把选中状态贴回去
-  if (selRow >= 0 && selRow < rowEls.length) {
-    rowEls[selRow].classList.add('sel');
-  } else {
-    selRow = -1;
-  }
 }
 
 function togglePreview() {
@@ -966,6 +1076,7 @@ function togglePreview() {
   const btn = $('btnTogglePreview');
   btn.textContent = hidden ? '显示大图' : '隐藏大图';
   btn.classList.toggle('on', !hidden);
+  syncOpenAction();
 }
 
 function fmtSize(n) {
@@ -977,9 +1088,10 @@ function fmtSize(n) {
 
 function makeRow(info) {
   const el = document.createElement('div');
-  el.className = 'row-item' + (info.kind === 'dir' ? ' dir' : '');
-  if (info.kind === 'file') el.classList.add('file');
+  el.className = 'row-item' + (info.kind !== 'file' ? ' dir' : ' file');
   el.dataset.path = info.path;
+  el.dataset.kind = info.kind;
+  el.dataset.name = info.name;
   if (info.kind === 'file') el.dataset.idx = String(info.idx);
   el._fileIdx = info.kind === 'file' ? info.idx : -1;
 
@@ -1005,14 +1117,14 @@ function makeRow(info) {
   subEl.className = 'rs';
   subEl.textContent = info.kind === 'file'
     ? `${info.width || '?'}×${info.height || '?'} · ${fmtSize(info.size)}`
-    : (info.kind === 'dir' ? '文件夹' : '');
+    : (info.kind === 'dir' ? '文件夹' : '返回上一级');
   bodyEl.append(nameEl, subEl);
   el.append(lead, bodyEl);
 
   rowEls.push(el);
 
   if (info.kind === 'file') {
-    el.addEventListener('mouseenter', () => schedulePreview(el));
+    // 只有明确单击才会切换固定选中；鼠标划过不再抢走选区
     el.addEventListener('click', () => selectRow(rowEls.indexOf(el), false));
     el.addEventListener('dblclick', () => openPath(info.path));
   } else {
@@ -1021,13 +1133,7 @@ function makeRow(info) {
   return el;
 }
 
-/** 鼠标划过时不立刻请求，停 110ms 再发 —— 快速扫过一列不会把请求打爆 */
-function schedulePreview(el) {
-  clearTimeout(hoverTimer);
-  hoverTimer = setTimeout(() => selectRow(rowEls.indexOf(el), false), 110);
-}
-
-/** 选中第 pos 行（行含目录，只有图片行会触发大图预览） */
+/** 固定选中第 pos 格：图片格联动右侧大图，文件夹格显示进入提示 */
 function selectRow(pos, scroll = true) {
   if (pos < 0 || pos >= rowEls.length) return;
   selRow = pos;
@@ -1036,14 +1142,23 @@ function selectRow(pos, scroll = true) {
   el.classList.add('sel');
   if (scroll) el.scrollIntoView({ block: 'nearest' });
 
-  // 落到目录行上就预览它旁边的第一张图，不然右边的预览会停在上一张
-  let target = el;
-  if (el._fileIdx < 0) {
-    const next = rowEls.slice(pos + 1).find((r) => r._fileIdx >= 0);
-    if (!next) return;
-    target = next;
+  if (el._fileIdx >= 0 && files[el._fileIdx]) {
+    showPreview(files[el._fileIdx]);
+  } else {
+    previewToken++;
+    $('pvImg').hidden = true;
+    $('pvImg').removeAttribute('src');
+    document.querySelector('.modal-preview').classList.remove('busy');
+    const isUp = el.dataset.kind === 'up';
+    setPvHint(
+      isUp ? '↑ 上级目录' : `📁 ${el.dataset.name || '文件夹'}`,
+      '按 Enter 或点击右下角按钮即可进入',
+    );
+    $('pvMeta').hidden = false;
+    $('pvName').textContent = el.dataset.name || '';
+    $('pvDim').textContent = el.dataset.path || '';
   }
-  showPreview(files[target._fileIdx]);
+  syncOpenAction();
 }
 
 function showPreview(f) {
@@ -1069,10 +1184,7 @@ function showPreview(f) {
     if (token !== previewToken) return;
     pane.classList.remove('busy');
     img.hidden = true;
-    const hint = $('pvHint');
-    hint.hidden = false;
-    hint.innerHTML = '<div class="pv-hint-big">这张预览不出来</div>'
-                   + '<div>格式不支持或文件损坏，不过多半还是能修的</div>';
+    setPvHint('这张预览不出来', '格式不支持或文件损坏，不过多半还是能修的');
   };
   tmp.src = `/api/fs/preview?path=${encodeURIComponent(f.path)}&max_side=1800`;
 }
@@ -1112,9 +1224,26 @@ function gridColumns() {
   return Math.max(1, n);
 }
 
-/** 弹窗打开时接管方向键和回车 */
+/** 弹窗打开时接管方向键、回车、退格和 Esc */
 function handleModalKey(e) {
-  if (e.target === $('pathInput') && e.key === 'Enter') return false;  // 让输入框自己处理
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    closeFileModal();
+    return true;
+  }
+  // 正在地址栏里编辑路径时，不要抢方向键 / 退格 / 回车
+  if (e.target === $('pathInput')) return false;
+
+  if (e.key === 'Backspace') {
+    const up = (lastListing && lastListing.parent) || parentDirOf(curDir);
+    if (up) {
+      e.preventDefault();
+      listDir(up);
+      return true;
+    }
+    return false;
+  }
+
   if (!rowEls.length) return false;
 
   const cols = gridColumns();
@@ -1130,21 +1259,17 @@ function handleModalKey(e) {
   }
 
   if (key === 'Enter' && selRow >= 0) {
-    const el = rowEls[selRow];
-    if (el._fileIdx >= 0) {
-      e.preventDefault();
-      openPath(files[el._fileIdx].path);
-    } else if (el.dataset.path) {
-      e.preventDefault();
-      listDir(el.dataset.path);
-    }
+    e.preventDefault();
+    openSelected();
     return true;
   }
   return false;
 }
 
 async function openPath(path) {
-  fileModal.hidden = true;
+  const dir = parentDirOf(path);
+  if (dir) curDir = dir;
+  closeFileModal();
   loading(true, '打开中…');
   try {
     const j = await api('/api/session/open', {
@@ -1418,7 +1543,7 @@ document.addEventListener('keydown', (e) => {
       }
       $('popBrush').hidden = true;
       $('popSave').hidden = true;
-      fileModal.hidden = true;
+      closeFileModal();
       break;
     default: break;
   }
@@ -1597,19 +1722,21 @@ $('btnCompare').onclick = () => {
 };
 
 /* 选片弹窗 */
-$('btnCloseFiles').onclick = () => { fileModal.hidden = true; };
-$('btnUp').onclick = async () => {
-  try {
-    const j = await api(`/api/fs/list?path=${encodeURIComponent(curDir)}`);
-    if (j.parent) listDir(j.parent);
-  } catch { /* ignore */ }
+$('btnCloseFiles').onclick = closeFileModal;
+$('btnOpenSelected').onclick = openSelected;
+$('btnOpenHead').onclick = openSelected;
+$('pvImg').ondblclick = openSelected;
+$('btnUp').onclick = () => {
+  const up = (lastListing && lastListing.parent) || parentDirOf(curDir);
+  if (up) listDir(up);
 };
-$('btnGo').onclick = () => listDir($('pathInput').value.trim());
+$('btnGo').onclick = () => listDir($('pathInput').value);
+$('btnRefreshDir').onclick = () => listDir(curDir || $('pathInput').value);
 $('pathInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') listDir($('pathInput').value.trim());
+  if (e.key === 'Enter') listDir($('pathInput').value);
 });
 $('btnTogglePreview').onclick = togglePreview;
-fileModal.addEventListener('click', (e) => { if (e.target === fileModal) fileModal.hidden = true; });
+fileModal.addEventListener('click', (e) => { if (e.target === fileModal) closeFileModal(); });
 
 /* ---------------------------------------------------------- 启动 */
 

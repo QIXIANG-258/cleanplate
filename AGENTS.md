@@ -113,7 +113,7 @@ scripts/
   selftest.py           后端引擎与选区自检（56 项）
   ui_probe.js           界面主流程与三档设置（32 项）
   select_probe.js       智能选区与 AI点选（27 项）
-  pick_probe.js         选片窗口（24 项）
+  pick_probe.js         选片窗口与目录浏览（30 项）
   diag_grain.py         颗粒滑块标定诊断（不是回归测试，是分析工具）
   exp_*.py              一次性实验脚本（历史留档，别当测试跑）
   setup.bat / run.bat   Windows 一键脚本
@@ -143,7 +143,7 @@ GET  /api/session/{sid}/image | original
 ## 测试：跑法与三个坑
 
 ```bat
-node scripts\run_all_checks.js              :: 四套全跑（139 项）
+node scripts\run_all_checks.js              :: 四套全跑（145 项）
 node scripts\run_all_checks.js --only=select  :: 只跑一套
 ```
 
@@ -380,7 +380,7 @@ git check-ignore -v --no-index samples/xxx.jpg   # 验证规则真的匹配
 
 - `main` 与远端同步，工作区干净
 - 当前版本：`v0.04`
-- 139 项测试全绿（56 / 32 / 27 / 24）
+- 145 项测试全绿（56 / 32 / 27 / 30）
 - 核心能力：
   - 第一层（纯算法）：MBD+Lab GrabCut 框选、CIE Lab ΔE 魔棒、彩色 Livewire 套索、大上下文分区 LaMa、5-smooth FFT 补边、接缝色差扩散、严格向内羽化
   - 第二层（可选按需下载）：SAM 2.1 Hiera Tiny 语义点选/框选 + PowerPaint-V1 混合/纯扩散两档（与 LaMa 构成设置内三档切换）

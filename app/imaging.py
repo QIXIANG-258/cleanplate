@@ -278,14 +278,13 @@ def image_dimensions(path: Path) -> Optional[tuple[int, int]]:
     try:
         with Image.open(path) as im:
             w, h = im.size
-        # 竖拍照片的 EXIF 方向会让宽高对调，跟实际显示尺寸对齐一下
-        try:
-            with Image.open(path) as im2:
-                exif = im2.getexif()
-            if exif and exif.get(274) in (5, 6, 7, 8):
-                w, h = h, w
-        except Exception:
-            pass
+            # 竖拍照片的 EXIF 方向会让宽高对调，跟实际显示尺寸对齐一下（单次打开完成）
+            try:
+                exif = im.getexif()
+                if exif and exif.get(274) in (5, 6, 7, 8):
+                    w, h = h, w
+            except Exception:
+                pass
         return w, h
     except Exception:
         return None
@@ -355,45 +354,68 @@ def prune_cache(cache_dir: Path, max_files: int) -> None:
             pass
 
 
-def list_images(folder: Path) -> list[dict]:
-    """列出目录下的图片文件（不递归），带上尺寸。"""
+def _nat_sort_key(name: str) -> list:
+    """自然排序键：不区分大小写，IMG_2 排在 IMG_10 前面。"""
+    import re
+
+    parts = re.split(r"(\d+)", name.lower())
+    return [int(x) if x.isdigit() else x for x in parts]
+
+
+def list_dir_entries(folder: Path, limit: int = 2000) -> tuple[list[dict], list[dict], bool]:
+    """一次遍历目录，安全列出子目录与图片文件（单条权限异常不崩整个目录）。"""
     from . import config
 
     if not folder.exists() or not folder.is_dir():
-        return []
-    out = []
-    for p in sorted(folder.iterdir()):
-        if p.is_file() and p.suffix.lower() in config.IMAGE_EXTS:
-            try:
-                st = p.stat()
-            except OSError:
-                continue
-            dim = image_dimensions(p)
-            out.append(
-                {
-                    "name": p.name,
-                    "path": str(p),
-                    "size": st.st_size,
-                    "mtime": int(st.st_mtime),
-                    "width": dim[0] if dim else None,
-                    "height": dim[1] if dim else None,
-                }
-            )
-    return out
+        return [], [], False
+
+    raw_dirs: list[Path] = []
+    raw_imgs: list[Path] = []
+    for p in folder.iterdir():
+        try:
+            if p.is_dir():
+                if not p.name.startswith((".", "$")):
+                    raw_dirs.append(p)
+            elif p.is_file() and p.suffix.lower() in config.IMAGE_EXTS:
+                raw_imgs.append(p)
+        except OSError:
+            continue
+
+    raw_dirs.sort(key=lambda p: _nat_sort_key(p.name))
+    raw_imgs.sort(key=lambda p: _nat_sort_key(p.name))
+
+    dirs = [{"name": p.name, "path": str(p)} for p in raw_dirs]
+    truncated = len(raw_imgs) > limit
+    imgs = []
+    for p in raw_imgs[:limit]:
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        dim = image_dimensions(p)
+        imgs.append(
+            {
+                "name": p.name,
+                "path": str(p),
+                "size": st.st_size,
+                "mtime": int(st.st_mtime),
+                "width": dim[0] if dim else None,
+                "height": dim[1] if dim else None,
+            }
+        )
+    return dirs, imgs, truncated
+
+
+def list_images(folder: Path, limit: int = 2000) -> list[dict]:
+    """列出目录下的图片文件（不递归），带上尺寸。"""
+    _, imgs, _ = list_dir_entries(folder, limit=limit)
+    return imgs
 
 
 def list_dirs(folder: Path) -> list[dict]:
     """列出子目录（供前端选图用）。"""
-    if not folder.exists() or not folder.is_dir():
-        return []
-    out = []
-    for p in sorted(folder.iterdir()):
-        if p.is_dir() and not p.name.startswith((".", "$")):
-            try:
-                out.append({"name": p.name, "path": str(p)})
-            except OSError:
-                continue
-    return out
+    dirs, _, _ = list_dir_entries(folder, limit=0)
+    return dirs
 
 
 def jsonable(obj: Any) -> str:
