@@ -54,7 +54,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     # 注意：必须复用 server 模块里那一个 engine 实例去预热。
     # 之前这里另外 new 了一个 InpaintEngine，预热的是个没人用的对象，
     # 真正响应请求的 engine 还是冷的 —— 等于白预热一遍（还多占一份显存）。
-    from app.server import app as fastapi_app, engine
+    from app.server import app as fastapi_app, engine, sam2
 
     gpu = gpu_info()
     logger.info(f"{__app_name__} v{__version__}")
@@ -63,8 +63,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
     else:
         logger.info(f"设备：CPU（未检测到可用 CUDA）  torch {gpu['torch']}")
 
-    # 后台预热：模型没下载就先下载，下载完自动加载，不阻塞服务启动
+    # 后台预热：LaMa 没下载会自动下载；SAM 2.1 仅在本地已下载时顺带预热（仅 ~60 MB 显存）
     engine.load_async()
+    sam2.load_async(allow_download=False)
 
     url = f"http://{config.HOST}:{config.PORT}"
     logger.info(f"界面地址：{url}")
@@ -101,10 +102,14 @@ def cmd_download(args: argparse.Namespace) -> int:
 
 
 def cmd_info(args: argparse.Namespace) -> int:
-    from app.engine import InpaintEngine, pick_device
+    from app.engine import InpaintEngine
+    from app.sam2 import Sam2Engine
 
     eng = InpaintEngine(device=args.device or "auto")
+    sam = Sam2Engine(device=args.device or "auto")
     st = eng.status()
+    st_sam = sam.status()
+    st_pp = st["powerpaint"]
     print(f"{__app_name__} v{__version__}")
     print(f"项目目录   : {config.ROOT}")
     print(f"Python     : {sys.version.split()[0]}")
@@ -119,9 +124,9 @@ def cmd_info(args: argparse.Namespace) -> int:
     g = st["gpu"]
     if g["available"]:
         print(f"显卡       : {g['name']}（{g['vram_mb']} MB）")
-    print(f"模型文件   : {st['model_path']}")
-    print(f"模型已下载 : {st['model_downloaded']}")
-    print(f"模型已加载 : {st['model_ready']}")
+    print(f"LaMa 权重  : {st['model_path']}（已下载: {st['model_downloaded']}）")
+    print(f"SAM 2.1    : 支持={st_sam['supported']}，已下载={st_sam['downloaded']}（{sam.model_dir}）")
+    print(f"PowerPaint : 支持={st_pp['supported']}，已下载={st_pp['downloaded']}（{eng.powerpaint.model_dir}）")
     print(f"默认长边   : {st['max_side']}")
     return 0
 
@@ -151,8 +156,11 @@ def cmd_batch(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     eng = InpaintEngine(max_side=args.max_side, device=args.device)
-    if args.method == "lama" and not eng.ensure_model(blocking=True):
-        logger.error("模型未就绪，批量处理中止")
+    if args.method in ("lama", "powerpaint") and not eng.ensure_model(blocking=True):
+        logger.error("LaMa 模型未就绪，批量处理中止")
+        return 1
+    if args.method in ("powerpaint", "powerpaint_pure") and not eng.powerpaint.ensure_model(allow_download=True):
+        logger.error("PowerPaint 模型未就绪，批量处理中止")
         return 1
 
     logger.info(f"待处理 {len(files)} 张 -> {out_dir}")
@@ -228,7 +236,12 @@ def build_parser() -> argparse.ArgumentParser:
     pb.add_argument("-o", "--output", default=None, help="输出目录，默认 output/")
     pb.add_argument("--expand", type=int, default=config.DEFAULT_EXPAND, help="mask 膨胀像素")
     pb.add_argument("--max-side", type=int, default=config.MAX_SIDE, help="送模型的长边上限")
-    pb.add_argument("--method", default="lama", choices=["lama", "cv2"], help="推理方式")
+    pb.add_argument(
+        "--method",
+        default="lama",
+        choices=["lama", "powerpaint", "powerpaint_pure", "cv2"],
+        help="推理方式：lama / powerpaint / powerpaint_pure / cv2",
+    )
     pb.add_argument("--format", default="png", choices=["png", "jpg"], help="输出格式")
     pb.add_argument("--device", default=None)
     pb.set_defaults(func=cmd_batch)

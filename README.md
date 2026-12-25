@@ -6,15 +6,17 @@
 
 ![界面](samples/界面截图.png)
 
-`v0.03_2` · MIT 许可 · Python + PyTorch · 只监听 `127.0.0.1` · [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/QIXIANG-258/cleanplate/blob/main/colab/cleanplate_qxtime.ipynb)
+`v0.04` · MIT 许可 · Python + PyTorch · 只监听 `127.0.0.1` · [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/QIXIANG-258/cleanplate/blob/main/colab/cleanplate_qxtime.ipynb)
 
 > **云端免装 GPU 版**：没有 NVIDIA 独显或想临时借用 Google Colab 免费 T4 GPU？直接点上方 **Open in Colab** 打开 [`colab/cleanplate_qxtime.ipynb`](colab/cleanplate_qxtime.ipynb) —— 通过 Colab 官方内核端口代理启动完整交互涂抹画布（零隧道违规风险），并支持 Google Drive 直存与无界面批量去水印。
 
-> **v0.03** 新增**智能选区**：磁性套索（`L`）、粗框自动收缩（`K`）、魔棒（`W`）——
-> 三种交互共用一个边缘检测内核，零依赖。核心思路是**把要补的面积掐到最小**：
-> 洞越小，LaMa 补得越好。详见 [「智能选区」](#智能选区)。
+> **v0.04** 重大升级：**AI 语义选区（SAM 2.1）+ 第一层算法重写 + 三档修复模型切换** ——
+> 新增 **AI点选（`S`）**（`Alt+点` 排除、`Shift+点` 另选）与语义框选（`K`），套索升级为彩色 Livewire 最短路，
+> 魔棒升级为 CIE Lab ΔE，LaMa 推理接入大上下文、5-smooth FFT 补边、接缝色差扩散与严格向内羽化，
+> 并在「设置 → 修复模型」中提供 **LaMa 极速 / LaMa+PowerPaint 混合精修 / PowerPaint 纯扩散** 三档切换。详见 [「智能选区」](#智能选区) 与 [「更新日志」](#十更新日志)。
 
-基于 [IOPaint](https://github.com/Sanster/IOPaint)（Apache-2.0）的 LaMa 模型，推理逻辑照搬自它的 `iopaint/model/lama.py`，但去掉了 Gradio / diffusers / transformers 那一大堆依赖，只留最必要的部分。代码短、跑得快、方便自己改。
+基于 [IOPaint](https://github.com/Sanster/IOPaint)（Apache-2.0）的 LaMa 模型，默认零重型框架依赖即可秒级运行；
+如需进一步处理复杂人像背景或大面积重构，可在设置里按需启用可选的 **SAM 2.1 Tiny**（~156 MB）与 **PowerPaint-V1**（~2.1 GB fp16）。代码清晰、全部本地运行、方便自己改。
 
 ---
 
@@ -107,27 +109,23 @@ scripts\setup.bat cpu
 
 ### 智能选区
 
-除了手涂，还有三种「让程序自己找边界」的选法。**三种共用同一张边缘图**：
-程序先把照片算成一张「哪里是边」的图，之后无论是吸附、收缩还是扩展，都往边缘上靠。
-所以选出来的边界比手涂干净，而且要补的面积更小。
+除了手涂，还有四种智能选法，把要补的洞掐到最小，同时绝不侵蚀保留主体：
 
-| 工具 | 快捷键 | 怎么用 | 适合 |
-|---|---|---|---|
-| **磁性套索** | `L` | 沿着物体边缘拖动，回到起点自动闭合 | 形状不规则、边缘清楚的物体 |
-| **粗框收缩** | `K` | 随手框一块，松手自动收缩到框里的物体轮廓 | 懒得描边，先框个大范围 |
-| **魔棒** | `W` | 点一下，自动选中颜色相近的一整片 | 纯色背景（天空、墙面）、规则色块 |
+| 工具 | 快捷键 | 算法内核 | 怎么用 | 适合 |
+|---|---|---|---|---|
+| **AI点选** | `S` | **SAM 2.1 Hiera Tiny**（可选 ~156 MB） | 左键点物体即选，`Alt+点` 排除误选区，`Shift+点` 另选一个物体，`Esc` 取消当前 | 路人、遮挡伞、复杂前景/背景分离（最省心） |
+| **磁性套索** | `L` | 3 通道彩色 Sobel + **Livewire 最短路** | 沿着物体边缘拖动，回到起点自动闭合 | 形状不规则、与背景有色差边界的物体 |
+| **粗框收缩** | `K` | 优先 **SAM 2.1**（纯度打分），回退 **MBD 显著性 + Lab GrabCut + 引导滤波** | 随手框一块，松手自动收缩贴合框内物体轮廓 | 懒得描边，先粗框一个大范围 |
+| **魔棒** | `W` | **CIE Lab 感知色差 ΔE** 连通域生长 | 点一下，自动选中感知颜色相近的一整片 | 天空、墙面、等亮度异色色块 |
 
 左栏底部点「设置」，参数会跟着当前工具换：
 
-- **吸附半径** —— 套索拖动时，在多远的范围内找边缘。边缘虚焦、对比低就调大
-- **魔棒容差** —— 多大色差算「同一片」。调小只选纯色，调大能容忍渐变
+- **SAM 2.1 语义分割** —— 默认勾选；开启后「AI点选」与「粗框收缩」走 SAM 2.1（~20 ms/次），未下载或关闭时框选自动回退到纯算法 MBD + Lab GrabCut
+- **吸附半径** —— 套索拖动时，在多远的范围内做 Livewire 贴边寻路（屏幕像素）。边缘虚焦、对比低就调大
+- **魔棒容差** —— 多大 CIE Lab 色差算「同一片」。调小只选纯色，调大能容忍渐变
 
-> **为什么值得用**：LaMa 补出来的质量跟**要补的面积**强相关 —— 洞越大，
-> 它越只能顺着边界平缓地内插。用选区把范围掐准，等于把问题从
-> 「让模型猜」变成「模型只补一点点」，效果提升比调任何参数都明显。
-
-> 这三种都是传统算法（Sobel 梯度 + 区域生长），零依赖、几百行、不需要额外权重。
-> 对「边缘清晰」的常见场景够用；以后要接分割模型也不需要改前端架构。
+> **为什么值得用**：无论是 LaMa 还是 PowerPaint，补出来的质量都跟**选区贴合度**强相关 ——
+> 选区紧贴杂物且留足外扩余量，既不会留残影，也不会无端破坏旁边要保留的主体。
 
 ### 选片
 
@@ -151,7 +149,8 @@ scripts\setup.bat cpu
 |---|---|
 | `Ctrl+O` | 打开选片窗口 |
 | `B` / `E` | 画笔 / 橡皮 |
-| `L` / `K` / `W` | 磁性套索 / 粗框收缩 / 魔棒 |
+| `S` / `L` / `K` / `W` | AI点选（SAM 2.1）/ 磁性套索 / 粗框收缩 / 魔棒 |
+| `Alt+点` / `Shift+点` | AI点选模式下：排除区域 / 确认当前并另选下一个物体 |
 | `[` `]` | 调小 / 调大笔刷 |
 | `Ctrl+Z` / `Ctrl+Y` | 撤销 / 重做 |
 | `Enter` | 执行修复 |
@@ -173,6 +172,8 @@ scripts\setup.bat cpu
 | **大小 / 硬度** | 笔刷直径（图像像素）和边缘软硬 | 打开图片时会按图片尺寸自动给一个合适值（长边约 2.5%），大图不用手动放大 |
 | **吸附半径** | 磁性套索拖动时，在多远范围内找边缘（屏幕像素） | 默认 14。边缘虚焦、对比低就调大；老往无关的边上跳就调小 |
 | **魔棒容差** | 多大色差算「同一片」 | 默认 28。纯色物体调小，带渐变的调大 |
+| **修复模型** | 三档切换（`LaMa 极速` / `LaMa + PowerPaint 混合精修` / `PowerPaint 纯扩散`） | 默认 **LaMa 极速**（零幻觉、亚秒~数秒）；草地/地砖/漫展杂乱人群等需要真实纹理时切 **混合精修**（最稳）；超大面积暗色遮挡重构、不满意 LaMa 底色时切 **PowerPaint 纯扩散**（选区外依然 100% bit 级不变） |
+| **SAM 2.1 语义分割** | 点选与框选是否走 SAM 2.1 语义模型 | 默认开（已下载时约 60 MB 显存预热，未下载时自动降级到纯算法框选） |
 | **边缘外扩** | 把选区向外多扩几像素再交给模型 | 默认 6。**这个值比笔刷更重要** —— 涂得紧巴巴的时候靠它兜 |
 | **送模型长边上限** | 单块区域送模型的长边上限 | 默认 2560。显存够可以调到 4096；报显存不足就往下调 |
 | **颗粒强度** | 补全区表面质感的补偿量（**增益倍率**，非绝对值） | **默认关**。实测补全区主要问题不在颗粒层（详见下面「关于『糊』的实测结论」），只在天空、墙面这类大片平区域补完发干时才需要开一点。数字是**在现有质感上提升的幅度**：`+50%` = σ 提高一半，`+100%` = 翻倍。0~200% 全程线性可调 |
@@ -284,7 +285,7 @@ scripts\setup.bat cpu
 | `--expand` | 边缘外扩像素，默认 6 |
 | `--max-side` | 送模型的长边上限，默认 2560 |
 | `--format` | `png` 或 `jpg`，默认 png |
-| `--method` | `lama` 或 `cv2` |
+| `--method` | `lama`、`powerpaint`（混合精修）、`powerpaint_pure`（纯扩散）或 `cv2` |
 
 > ⚠ mask **只能**是带透明通道的 PNG（RGBA / LA / 带 transparency 的调色板图）。
 > 灰度图、白底黑字图、JPEG 一律会被拒绝并报错：它们没有 alpha，若按「白=选区」
@@ -312,27 +313,30 @@ D:\IO_paint\
 │
 ├─ app\                后端
 │  ├─ config.py        所有可调参数（都支持环境变量覆盖）
-│  ├─ imaging.py       图像工具：归一化、补边、读写、mask 解析
+│  ├─ imaging.py       图像工具：归一化、5-smooth FFT 补边、读写、线性 mask 解析
 │  ├─ grain.py         颗粒再注入（默认关；分频带实测后确认收益有限，见 README「关于『糊』的实测结论」）
 │  ├─ lama.py          LaMa 模型封装 + 权重下载器
-│  ├─ engine.py        推理引擎：设备选择、显存降级、合成
+│  ├─ select.py        第一层后端智能选区：MBD + CIE Lab GrabCut + 引导滤波、CIE Lab ΔE 魔棒
+│  ├─ sam2.py          第二层可选语义选区：SAM 2.1 Hiera Tiny（零 torchvision、特征缓存）
+│  ├─ powerpaint.py    第二层可选扩散去杂物：PowerPaint-V1（bf16 惰性加载、混合/纯扩散两档）
+│  ├─ engine.py        推理引擎：分区大上下文、接缝色差扩散、严格向内羽化、显存降级、三档编排
 │  ├─ session.py       编辑会话与撤销历史
 │  └─ server.py        FastAPI 路由
 │
 ├─ web\                前端（纯静态，无需 npm）
-│  ├─ index.html  style.css  app.js  select.js  favicon.svg
+│  ├─ index.html  style.css  app.js  select.js（彩色 Livewire 最短路 + 降级内核）  favicon.svg
 │
 ├─ scripts\
 │  ├─ setup.bat        一键装依赖
 │  ├─ run.bat          一键启动
-│  ├─ selftest.py      自检：不依赖模型，验证链路逻辑（选区外像素必须 bit 级不变等）
-│  ├─ ui_probe.js      主界面验收探针：用真实鼠标/键盘事件跑一遍涂抹→修复→撤销→保存
+│  ├─ selftest.py      自检：验证链路逻辑（选区外 1px 外也 bit 级不变、接缝色差、GrabCut/Lab/SAM2 精度等）
+│  ├─ ui_probe.js      主界面验收探针：涂抹→修复→三档设置→颗粒滑块→撤销→保存
 │  ├─ pick_probe.js    选片界面验收探针：缩略图网格、大图预览联动、键盘导航、双击打开
-│  ├─ select_probe.js  智能选区验收探针：工具切换、套索闭合、粗框收缩、魔棒容差
+│  ├─ select_probe.js  智能选区验收探针：AI点选 / 彩色套索 / 框选收缩 / Lab 魔棒容差
 │  └─ run_all_checks.js 一次跑完上面四套；任何一套挂了整体返回非 0
 │
 ├─ .vscode\            F5 调试配置
-├─ models\             模型权重缓存（big-lama.pt）
+├─ models\             模型权重缓存（big-lama.pt、可选 sam2.1-hiera-tiny/、powerpaint-v1/，已 gitignore）
 ├─ output\             默认输出目录
 ├─ samples\            放测试图
 ├─ .cache\             缩略图缓存（可随时删，会自动重建）
@@ -361,9 +365,9 @@ node scripts\run_all_checks.js --only=select
 
 | 套件 | 项数 | 验证什么 | 需要服务 |
 |---|---|---|---|
-| `selftest.py` | 45 | mask 解析（含非 alpha 拒绝）、**选区外像素 bit 级不变**、会话撤销/重做/还原、长历史不撞名、保存不覆盖、批量 CLI 端到端 | 否 |
-| `ui_probe.js` | 30 | 涂抹 → 修复 → 撤销 → 重做 → 保存，含滑块端到端验证 | 是 |
-| `select_probe.js` | 23 | 工具切换、套索闭合、粗框收缩比例、魔棒容差单调性 | 是 |
+| `selftest.py` | 56 | mask 解析、**向内羽化 1px 外仍 bit 级不变**、接缝色差扩散、5-smooth FFT 补边、分区合并、GrabCut/Lab/SAM2 精度、会话撤销/长历史/保存、批量 CLI | 否 |
+| `ui_probe.js` | 32 | 涂抹 → 修复 → 三档修复模型下拉框 → 颗粒滑块端到端 → 撤销 → 重做 → 保存 | 是 |
+| `select_probe.js` | 27 | AI点选工具与快捷键、彩色 Livewire 套索闭合、框选收缩比例、Lab 魔棒容差单调性 | 是 |
 | `pick_probe.js` | 24 | 选片窗口：缩略图加载、大图预览联动、键盘导航、双击打开 | 是 |
 
 探针都用**真实的鼠标拖拽和键盘事件**跑一遍界面（不是 JS 合成事件），
@@ -485,17 +489,10 @@ Remove-MpPreference -ExclusionPath "D:\IO_paint"
 - 被去掉的东西**一定要整个进选区**，宁可涂大一圈
 - 大面积、复杂纹理（比如一片树、一堆人）LaMa 也会糊 —— 这是这类模型的边界。这种情况要么分块多次修，要么上扩散模型（PowerPaint / SD，见下）
 
-### 想用扩散模型（换物体、外扩画幅、改文字）
+### 想用扩散模型去复杂杂物（或换物体、外扩画幅）
 
-那得再装 IOPaint 本体：
-
-```bat
-.venv\Scripts\python.exe -m pip install iopaint
-```
-
-但要注意它体积大、模型也要另下，而且和本项目的依赖可能有版本冲突。**建议单独建一个虚拟环境跑**，两边互不干扰。
-
-本项目的引擎是留了适配口的（`InpaintEngine.inpaint` 的 `method` 参数），想接别的模型改一个分支就行。
+- **去杂物（路人、遮挡、复杂草地/建筑背景）**：CleanPlate `v0.04` 已内置 **PowerPaint-V1**！直接在左栏「设置 → 修复模型」里切换到 **LaMa + PowerPaint 混合精修** 或 **PowerPaint 纯扩散**，首次会自动按需下载权重（~2.1 GB fp16，8 GB 显存可跑，且仍严格保持**选区外 bit 级不变**）。
+- **换物体、外扩画幅、改文字**：这类文生图编辑仍可另建虚拟环境使用完整版 IOPaint（`pip install iopaint`）。
 
 ### 换电脑 / 重装怎么迁移
 
@@ -536,8 +533,12 @@ set IOPAINT_PORT=9000
   （Samsung Research，Apache-2.0）
 - 论文：*Resolution-robust Large Mask Inpainting with Fourier Convolutions*
   （Suvorov et al., WACV 2022）
-- **权重文件不随仓库分发**，首次运行时按需下载。托管方未声明权重自身的授权，
-  本项目只引用地址、不做再分发 —— 详见 [NOTICE](NOTICE)
+- 可选语义选区模型 **SAM 2.1 Hiera Tiny** 来自 [facebook/sam2.1-hiera-tiny](https://huggingface.co/facebook/sam2.1-hiera-tiny)
+  （Meta Platforms，Apache-2.0）
+- 可选扩散去杂物模型 **PowerPaint-V1** 来自 [open-mmlab/PowerPaint](https://github.com/open-mmlab/PowerPaint)
+  / [Sanster/PowerPaint-V1-stable-diffusion-inpainting](https://huggingface.co/Sanster/PowerPaint-V1-stable-diffusion-inpainting)
+  （Apache-2.0，基于 SD v1.5 Inpainting）
+- **所有模型权重均不随仓库分发**，首次使用时按需下载到 `models/`（已 gitignore） —— 详见 [NOTICE](NOTICE)
 
 更详细的技术调研（PS 插件可行性、去杂物模型选型对比、实测数据）见
 [docs/去杂物技术选型与PS插件可行性研究.md](docs/去杂物技术选型与PS插件可行性研究.md)。
@@ -545,6 +546,44 @@ set IOPAINT_PORT=9000
 ---
 
 ## 十、更新日志
+
+### v0.04
+
+主题：**第一层纯算法全链路重写 + 第二层可选 AI 模型（SAM 2.1 语义选区 & PowerPaint-V1 三档修复）**。
+
+#### 第一层 · 纯算法选区与 LaMa 推理引擎全面升级
+
+- **后端智能选区（`app/select.py`）**：
+  - 粗框收缩从简单像素生长升级为 **MBD 边界显著性 + CIE Lab GrabCut + 引导滤波边缘精修**，复杂背景下也能紧贴物体轮廓
+  - 魔棒从灰度差升级为 **CIE Lab 感知色差 ΔE**，精准分离等亮度异色区域
+- **前端智能选区（`web/select.js` / `web/app.js`）**：
+  - 磁性套索升级为 **3 通道彩色 Sobel + 局部有界 Dijkstra Livewire 最短路**，贴边更稳不跳线
+  - 修复修复/撤销/还原后 `S.edgeCost` 缓存未失效、以及缩放画面时套索吸附半径未换算为屏幕像素的缺陷
+- **LaMa 推理与合成升级（`app/imaging.py` / `app/engine.py`）**：
+  - 充足上下文裁剪（`0.85×` 选区跨度）+ 甜点尺度自适应，单连通域不再跨瓦片拼接，彻底消除重影；收紧多块合并间距（`≤ 96px`），左右分散路人各自高分辨率独立推理
+  - **5-smooth FFT 补边**规避 cuFFT 慢质数尺寸，实测特定尺寸推理提速最高 **12×**
+  - **原始预测外环色差扩散（`_match_seam_color`）**：消除天空/墙面补丁偏色接缝
+  - **严格向内距离场平滑羽化（`_composite`）**：过渡带完全收在膨胀环内，紧贴选区外 **1px 也 bit 级不变**
+  - mask 缩放由 `NEAREST` 改为 `LINEAR`，消除大图斜边锯齿
+
+#### 第二层 · SAM 2.1 语义选区 & PowerPaint-V1 三档修复
+
+- **AI点选 & 语义框选（`app/sam2.py`）**：
+  - 集成 `facebook/sam2.1-hiera-tiny`（Apache-2.0，~156 MB，纯 OpenCV + PyTorch 实现，**零 `torchvision` 依赖**），`bfloat16` 仅占 ~60 MB 权重显存，图特征缓存后每次点击/框选仅 **~20 ms**
+  - 新增 **AI点选（`S`）** 工具：左键正点、`Alt+点` 负点排除、`Shift+点` 另选下一个物体、`Esc` 取消当前
+  - 框选（`K`）启用多候选纯度打分与框内硬钳位，低置信度自动无缝回退 GrabCut
+- **PowerPaint-V1 三档修复切换（`app/powerpaint.py` / `web/index.html`）**：
+  - 设置面板新增 **修复模型** 三档下拉框（同时保留 OpenCV 快速模式）：
+    1. **LaMa 极速（默认 · 零幻觉）**
+    2. **LaMa + PowerPaint 混合精修（稳 · 真实纹理）**：先 LaMa 抹净再 PowerPaint `strength=0.76` 补齐草地/地砖/墙面真实质感
+    3. **PowerPaint 纯扩散（大结构重构 · 偶发脑补）**：跳过 LaMa 直接 `strength=1.0, guidance=10.0` 重建大面积复杂遮挡
+  - 惰性加载 + `bfloat16`（非 bf16 显卡自动 fp32 VAE 上采样 + NaN 兜底），8 GB 显存可顺畅运行，且**仍通过 `_composite()` 保证选区外像素 100% bit 级不变**
+  - `start.py batch` 同步支持 `--method powerpaint` / `powerpaint_pure`，`start.py info` 显示全部三模型状态
+- **测试与许可**：
+  - 四套验收套件扩充至 **139 项**（56 / 32 / 27 / 24），全绿通过
+  - `.gitignore` 整目录忽略 `models/`；`NOTICE` 补齐 SAM 2.1 与 PowerPaint-V1 第三方许可说明
+
+---
 
 ### v0.03_2
 

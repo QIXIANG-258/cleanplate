@@ -167,6 +167,92 @@ def main() -> int:
     check("inpaint(grain=1.0) 全链路可用", out_g.shape == img.shape and not np.array_equal(out_g, out))
     check("全链路下选区外仍 bit 级不变", np.array_equal(out_g[far], img[far]))
 
+    # ---- 2c. 严格向内羽化、接缝色差扩散与 5-smooth FFT 对齐
+    print("\n[2c] 向内羽化 / 接缝色差对齐 / FFT 对齐")
+    from app.imaging import next_fft_smooth
+
+    k4 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    exact_mask = cv2.dilate((alpha > 8).astype(np.uint8) * 255, k4, iterations=1)
+    # 哪怕只离膨胀后 mask 1px 外也必须 bit 级不变（比旧版 GaussianBlur 更严）
+    check("向内羽化紧贴 mask 外 1px 也 bit 级不变",
+          np.array_equal(out[exact_mask == 0], img[exact_mask == 0]))
+
+    # 模拟模型整体偏暗 -14 RGB，验证 _match_seam_color 能抹平边界跳变
+    shifted = np.clip(img.astype(np.int16) - 14, 0, 255).astype(np.uint8)
+    matched = InpaintEngine._match_seam_color(img, shifted, exact_mask)
+    inner_ring = (exact_mask > 0) & (cv2.erode(exact_mask, np.ones((5, 5), np.uint8)) == 0)
+    err_before = float(np.abs(shifted[inner_ring].astype(float) - img[inner_ring].astype(float)).mean())
+    err_after = float(np.abs(matched[inner_ring].astype(float) - img[inner_ring].astype(float)).mean())
+    check("接缝色差扩散显著降低边界跳变", err_after < 2.0 and err_after < err_before * 0.2,
+          f"{err_before:.2f} -> {err_after:.2f}")
+
+    s1032, s660 = next_fft_smooth(1032, 8), next_fft_smooth(660, 8)
+    def _is_5smooth(n: int) -> bool:
+        q = n // 8
+        for p in (2, 3, 5):
+            while q % p == 0:
+                q //= p
+        return n % 8 == 0 and q == 1
+    check("5-smooth FFT 补边尺寸合法", s1032 >= 1032 and s660 >= 660 and _is_5smooth(s1032) and _is_5smooth(s660),
+          f"1032->{s1032}, 660->{s660}")
+
+    # 相邻块合并、相距较远的左右两块保持分离（防止强行合整图掉分辨率）
+    merged_near = InpaintEngine._merge_boxes([(10, 10, 100, 100), (140, 20, 220, 110)], gap=64)
+    merged_far = InpaintEngine._merge_boxes([(10, 10, 100, 200), (500, 10, 620, 200)], gap=64)
+    check("分区合并：近邻合并、远距保持分离",
+          len(merged_near) == 1 and len(merged_far) == 2,
+          f"near={len(merged_near)} far={len(merged_far)}")
+
+    # ---- 2d. 后端智能选区（MBD+GrabCut 框选 & CIE Lab 魔棒）
+    print("\n[2d] 后端智能选区（GrabCut 框选 / Lab 魔棒）")
+    from app.select import encode_mask_rgba, select_box, select_wand
+
+    # 宽松地框住黄色方块 (520..640, 240..330)，验证 GrabCut 真的紧贴物体（高 IoU），而非假内缩框
+    box_alpha = select_box(img, 460, 190, 700, 380)
+    gt = np.zeros((h, w), bool)
+    gt[240:330, 520:640] = True
+    pred_b = box_alpha > 127
+    inter = float(np.count_nonzero(gt & pred_b))
+    union = float(np.count_nonzero(gt | pred_b))
+    iou = inter / max(1.0, union)
+    check("框选 GrabCut 真正紧贴目标轮廓（IoU >= 0.85）", iou >= 0.85, f"IoU={iou:.3f}")
+
+    # 等亮度红/绿拼接图：旧版单通道灰度魔棒会整张混选，CIE Lab 魔棒必须精准分离
+    eq = np.zeros((200, 400, 3), np.uint8)
+    eq[:, :200] = [210, 80, 80]    # 亮度 ~119
+    eq[:, 200:] = [70, 145, 70]    # 亮度 ~114（灰度差仅 5）
+    wand_eq = select_wand(eq, 50, 100, tolerance=28)
+    left_cov = float(np.mean(wand_eq[:, :200] > 127))
+    right_leak = float(np.mean(wand_eq[:, 200:] > 127))
+    check("Lab 魔棒分离等亮度异色区域", left_cov > 0.95 and right_leak == 0.0,
+          f"左红={left_cov*100:.1f}% 右绿={right_leak*100:.1f}%")
+
+    rgba_png = encode_mask_rgba(box_alpha)
+    parsed_alpha = mask_from_alpha(rgba_png, (h, w))
+    check("选区 RGBA PNG 往返可被 mask_from_alpha 正确解析",
+          parsed_alpha.shape == (h, w) and parsed_alpha.max() > 100)
+
+    # ---- 2e. 第二层可选模型接口自检（无权重时优雅降级，本地有权重时实测精度）
+    print("\n[2e] 第二层可选模型（SAM 2.1 / PowerPaint 状态与实测）")
+    from app.sam2 import Sam2Engine
+
+    sam = Sam2Engine()
+    st_sam = sam.status()
+    check("SAM 2.1 status() 结构完整", "supported" in st_sam and "downloaded" in st_sam)
+    st_pp = eng.powerpaint.status()
+    check("PowerPaint status() 结构完整", "supported" in st_pp and "downloaded" in st_pp)
+
+    if sam.supported and sam.model_downloaded:
+        sam_box = sam.predict_box(img, 500, 220, 660, 350, cache_key=("selftest", "img"))
+        pred_sb = sam_box > 127
+        iou_sb = float(np.count_nonzero(gt & pred_sb)) / max(1.0, float(np.count_nonzero(gt | pred_sb)))
+        check("SAM 2.1 框选紧贴目标（IoU >= 0.90）", iou_sb >= 0.90, f"IoU={iou_sb:.3f}")
+
+        sam_pt = sam.predict_points(img, [(580.0, 285.0)], [1], cache_key=("selftest", "img"))
+        pred_sp = sam_pt > 127
+        iou_sp = float(np.count_nonzero(gt & pred_sp)) / max(1.0, float(np.count_nonzero(gt | pred_sp)))
+        check("SAM 2.1 单点点选紧贴目标（IoU >= 0.90）", iou_sp >= 0.90, f"IoU={iou_sp:.3f}")
+
     # ---- 3. 空 mask 应当报错
     print("\n[3] 边界情况")
     empty = np.zeros((h, w), np.uint8)

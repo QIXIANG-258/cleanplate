@@ -106,8 +106,10 @@ kbd{
   border-right:1px solid var(--line);
   display:flex;flex-direction:column;align-items:center;
   gap:2px;padding:8px 0 10px;
-  overflow:hidden;
+  overflow-y:auto;overflow-x:hidden;
+  scrollbar-width:none;
 }
+.rail::-webkit-scrollbar{display:none}
 
 .rail-sep{width:26px;height:1px;background:var(--line);margin:7px 0}
 .rail-spacer{flex:1 1 auto}
@@ -131,6 +133,7 @@ kbd{
 .tool:disabled{opacity:.28;cursor:default}
 
 /* 智能选区：光标形状区分工具，让「现在在做什么」一眼可见 */
+.stage.tool-sam{cursor:crosshair}
 .stage.tool-lasso{cursor:crosshair}
 .stage.tool-shrink{cursor:crosshair}
 .stage.tool-wand{cursor:cell}

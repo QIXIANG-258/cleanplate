@@ -145,8 +145,10 @@ const ERROR_HOOK = `
 
     // 注意：select.js 用的是 `const SEL = ...`，脚本顶层的 const 会进全局词法环境，
     // 但**不会挂到 window 上**。所以必须用裸标识符访问，不能写 window.SEL。
-    const ver = await cdp.eval("typeof SEL === 'object' && typeof SEL.buildCost === 'function'");
-    ok(ver, 'select.js 已加载（SEL.buildCost 存在）');
+    const ver = await cdp.eval(
+      "typeof SEL === 'object' && typeof SEL.buildCost === 'function' && typeof SEL.findPath === 'function'"
+    );
+    ok(ver, 'select.js 已加载（SEL.buildCost + Livewire findPath 存在）');
 
     // ---- 载入测试图 ----
     const raw = fs.readFileSync(IMG).toString('base64');
@@ -231,13 +233,58 @@ const ERROR_HOOK = `
       await sleep(30);
     }
     await cdp.up(cx + 146, cy + 146);
-    await sleep(400);
+    for (let i = 0; i < 30; i++) {
+      if (await cdp.eval('S.maskDirty === true')) break;
+      await sleep(50);
+    }
     const nShrink = await cdp.eval(maskStat);
     ok(nShrink > 0, '框选后 mask 有像素', nShrink + ' px');
     // 收缩后必须明显小于原框（留 5% 容差给 rounding）
     ok(nShrink < boxBefore * 0.95, '收缩生效（面积明显小于原框）',
       `${nShrink} vs 原框 ${boxBefore}  (${(nShrink / boxBefore * 100).toFixed(0)}%)`);
     ok(await cdp.eval('S.boxStart === null'), '框选状态已重置');
+
+    // 真实贴合检验：宽松框住 demo.jpg 里的红色矩形 (720..880, 300..420)，验证不是假 18% 内缩框
+    await cdp.eval("setMode('shrink'); clearMask();");
+    await sleep(80);
+    const redBoxScreen = JSON.parse(await cdp.eval(`JSON.stringify((() => {
+      const r = document.getElementById('view').getBoundingClientRect();
+      return {
+        x0: r.left + S.view.x + 680 * S.view.scale,
+        y0: r.top  + S.view.y + 270 * S.view.scale,
+        x1: r.left + S.view.x + 920 * S.view.scale,
+        y1: r.top  + S.view.y + 450 * S.view.scale,
+      };
+    })())`));
+    await cdp.down(redBoxScreen.x0, redBoxScreen.y0);
+    for (let i = 1; i <= 6; i++) {
+      await cdp.move(
+        redBoxScreen.x0 + (redBoxScreen.x1 - redBoxScreen.x0) * (i / 6),
+        redBoxScreen.y0 + (redBoxScreen.y1 - redBoxScreen.y0) * (i / 6),
+      );
+      await sleep(25);
+    }
+    await cdp.up(redBoxScreen.x1, redBoxScreen.y1);
+    await sleep(500);
+    const redFit = JSON.parse(await cdp.eval(`JSON.stringify((() => {
+      const d = S.mask.getContext('2d').getImageData(0, 0, S.mask.width, S.mask.height).data;
+      const w = S.mask.width, s = S.maskScale;
+      const rx0 = Math.round(720 * s), ry0 = Math.round(300 * s);
+      const rx1 = Math.round(880 * s), ry1 = Math.round(420 * s);
+      let inHit = 0, inTot = 0, outHit = 0;
+      for (let y = Math.round(260 * s); y < Math.round(460 * s); y++) {
+        for (let x = Math.round(670 * s); x < Math.round(930 * s); x++) {
+          const on = d[(y * w + x) * 4 + 3] > 60;
+          const inside = x >= rx0 && x < rx1 && y >= ry0 && y < ry1;
+          if (inside) { inTot++; if (on) inHit++; }
+          else if (on) outHit++;
+        }
+      }
+      return { recall: inHit / Math.max(1, inTot), outRatio: outHit / Math.max(1, inTot) };
+    })())`));
+    ok(redFit.recall > 0.85 && redFit.outRatio < 0.15,
+      '框选真贴合红色目标（非假内缩矩形）',
+      `覆盖率 ${(redFit.recall * 100).toFixed(1)}%，溢出 ${(redFit.outRatio * 100).toFixed(1)}%`);
 
     console.log('\n[4] 魔棒');
     await cdp.eval("setMode('wand'); clearMask(); S.selTolerance = 28;");
@@ -289,6 +336,33 @@ const ERROR_HOOK = `
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'l', code: 'KeyL', windowsVirtualKeyCode: 76 });
     await sleep(150);
     ok(await cdp.eval("S.tool === 'lasso'"), "快捷键 L 切到套索");
+
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 's', code: 'KeyS', windowsVirtualKeyCode: 83 });
+    await sleep(150);
+    ok(await cdp.eval("S.tool === 'sam'"), "快捷键 S 切到 AI 点选");
+
+    // 若后端 SAM 2.1 已就绪，验证真实点选红色矩形 + Esc 取消当前点选组
+    const samReady = await cdp.eval("!!(S.samStatus && (S.samStatus.ready || S.samStatus.downloaded))");
+    if (samReady) {
+      await cdp.eval("setMode('sam'); clearMask();");
+      await sleep(80);
+      const redPt = JSON.parse(await cdp.eval(`JSON.stringify((() => {
+        const r = document.getElementById('view').getBoundingClientRect();
+        return { x: r.left + S.view.x + 800 * S.view.scale, y: r.top + S.view.y + 360 * S.view.scale };
+      })())`));
+      await cdp.down(redPt.x, redPt.y);
+      await cdp.up(redPt.x, redPt.y);
+      await sleep(500);
+      const nSam = await cdp.eval(maskStat);
+      ok(nSam > 10000 && nSam < 26000, 'AI 点选单点精准选中红块', nSam + ' px');
+
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await sleep(150);
+      const nAfterEsc = await cdp.eval(maskStat);
+      ok(nAfterEsc === 0 && await cdp.eval('S.samPoints.length === 0'), 'Esc 撤销当前 AI 点选组', `${nSam} → ${nAfterEsc}`);
+    }
 
     console.log('\n[6] 异常检查');
     const errs = await cdp.eval("JSON.stringify(window.__probeErrors || [])");

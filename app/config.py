@@ -56,6 +56,22 @@ MODEL_URLS = [
 # LaMa 要求输入尺寸是 8 的倍数（与 IOPaint 的 pad_mod 保持一致）
 PAD_MOD = 8
 
+# ---------------------------------------------------------------- 第二层可选模型（按需加载）
+
+# 2A · SAM 2.1 Hiera Tiny（Apache-2.0，仅 ~156 MB，语义点选 & 框选，零 torchvision 依赖）
+SAM2_REPO = os.environ.get("IOPAINT_SAM2_REPO", "facebook/sam2.1-hiera-tiny")
+SAM2_DIR = MODELS_DIR / "sam2.1-hiera-tiny"
+
+# 2B · PowerPaint-V1 fp16（~2.13 GB，与 LaMa 组成混合精修管线，峰值显存 ~3 GB）
+POWERPAINT_REPO = os.environ.get(
+    "IOPAINT_POWERPAINT_REPO", "Sanster/PowerPaint-V1-stable-diffusion-inpainting"
+)
+POWERPAINT_DIR = MODELS_DIR / "powerpaint-v1"
+POWERPAINT_WORK_SIDE = int(os.environ.get("IOPAINT_POWERPAINT_SIDE", "640"))
+POWERPAINT_STEPS = int(os.environ.get("IOPAINT_POWERPAINT_STEPS", "20"))
+POWERPAINT_STRENGTH = float(os.environ.get("IOPAINT_POWERPAINT_STRENGTH", "0.76"))
+POWERPAINT_GUIDANCE = float(os.environ.get("IOPAINT_POWERPAINT_GUIDANCE", "9.0"))
+
 
 # ---------------------------------------------------------------- 推理参数
 
@@ -63,6 +79,14 @@ PAD_MOD = 8
 # 2400 万像素的照片直接进模型会吃掉十几 GB 显存，8G 显存必须先缩。
 # 缩放只影响送进模型的副本，输出会还原回原始分辨率。
 MAX_SIDE = int(os.environ.get("IOPAINT_MAX_SIDE", "2560"))
+
+# LaMa 甜点尺度（超高像素大图防结构塌陷）：
+# 中小图与常规缺陷（<= LAMA_SWEET_HOLE）严格 1:1 原分辨率送模型，保住天空渐变与发丝细节；
+# 超高像素照片上的巨型物体（> LAMA_SWEET_HOLE，例如 24MP 照片里 1000px+ 的路人）
+# 按比例把裁剪区压到甜点尺度（至少 LAMA_SWEET_MIN_CROP），
+# 让 FFC 全局感受野一次看全上下文，避免跨瓦片重影与大洞塌陷。
+LAMA_SWEET_HOLE = int(os.environ.get("IOPAINT_LAMA_SWEET_HOLE", "768"))
+LAMA_SWEET_MIN_CROP = int(os.environ.get("IOPAINT_LAMA_SWEET_MIN_CROP", "1536"))
 
 # mask 向外膨胀的默认像素数。去杂物时多扩几像素，模型补出来的过渡更自然。
 DEFAULT_EXPAND = int(os.environ.get("IOPAINT_EXPAND", "6"))

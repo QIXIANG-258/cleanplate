@@ -28,16 +28,44 @@ Copyright (c) 2026 QIXIANG-258
    Copyright (c) 2021 Samsung Research
    Licensed under the Apache License, Version 2.0
 
-3. 模型权重
+3. LaMa 模型权重
    -------------------
    权重文件 big-lama.pt **不包含在本仓库中**，由使用者首次运行时
-   从第三方托管地址下载：
+   从第三方托管地址按需下载至 models/ 目录：
 
      https://github.com/Sanster/models/releases/download/add_big_lama/big-lama.pt
      https://huggingface.co/smartywu/big-lama
 
    注意：上述托管仓库未声明权重文件自身的授权条款。本项目仅引用
    该地址而不做再分发，使用者需自行确认其使用场景是否符合要求。
+
+4. SAM 2.1 语义分割模型（可选）
+   -------------------
+   CleanPlate 的 AI 点选与语义框选（app/sam2.py）可选调用：
+
+     SAM 2.1 Hiera Tiny (facebook/sam2.1-hiera-tiny)
+     https://github.com/facebookresearch/sam2
+     https://huggingface.co/facebook/sam2.1-hiera-tiny
+     Copyright (c) Meta Platforms, Inc. and affiliates
+     Licensed under the Apache License, Version 2.0
+
+   模型权重**不包含在本仓库中**，仅在用户主动触发下载时按需拉取至
+   models/sam2.1-hiera-tiny/（~156 MB）；未下载时自动降级为纯算法选区。
+   协议副本见 LICENSES/Apache-2.0.txt。
+
+5. PowerPaint-V1 扩散去杂物模型（可选）
+   -------------------
+   CleanPlate 的混合精修与纯扩散去杂物模式（app/powerpaint.py）可选调用：
+
+     PowerPaint: A Task is Worth One Word (ECCV 2024)
+     https://github.com/open-mmlab/PowerPaint
+     https://huggingface.co/Sanster/PowerPaint-V1-stable-diffusion-inpainting
+     Copyright (c) OpenMMLab / PowerPaint authors
+     Licensed under the Apache License, Version 2.0
+
+   该权重基于 Stable Diffusion v1.5 Inpainting 微调（CreativeML Open RAIL-M）。
+   模型权重**不包含在本仓库中**，仅在用户切换到 PowerPaint 模式并确认下载时
+   按需拉取至 models/powerpaint-v1/（~2.1 GB fp16）；未下载时默认使用 LaMa。
 
 --------------------------------------------------------------------
 以上第三方内容的版权归各自作者所有，并按各自的许可条款提供。

@@ -27,6 +27,38 @@ def ceil_modulo(x: int, mod: int) -> int:
     return (x // mod + 1) * mod
 
 
+def next_fft_smooth(x: int, mod: int = 8) -> int:
+    """不小于 x、是 mod 的倍数、且商仅含质因子 2/3/5（5-smooth）的最小整数。
+
+    LaMa 的 FFC（Fast Fourier Convolution）内部高频调用 cuFFT，
+    当输入尺寸含有大质因子（如 43、61、83）时 cuFFT 会退化到 Bluestein 算法，
+    耗时暴涨 5~15 倍；对齐到 5-smooth 数（通常只多补 1%~5% 镜像边）即可稳跑峰值速度。
+    """
+    q = max(1, (x + mod - 1) // mod)
+    while True:
+        v = q
+        for p in (2, 3, 5):
+            while v % p == 0:
+                v //= p
+        if v == 1:
+            return q * mod
+        q += 1
+
+
+def pad_fft_smooth(img: np.ndarray, mod: int = 8) -> np.ndarray:
+    """用镜像反射补齐到 5-smooth 的 mod 倍数，供 LaMa FFC 高速推理。"""
+    if len(img.shape) == 2:
+        img = img[:, :, np.newaxis]
+    height, width = img.shape[:2]
+    out_height = next_fft_smooth(height, mod)
+    out_width = next_fft_smooth(width, mod)
+    return np.pad(
+        img,
+        ((0, out_height - height), (0, out_width - width), (0, 0)),
+        mode="symmetric",
+    )
+
+
 def norm_img(np_img: np.ndarray) -> np.ndarray:
     """HWC/ HW 的 uint8 图 -> CHW 的 float32 0~1 张量数组。
 
@@ -169,7 +201,8 @@ def mask_from_alpha(png_bytes: bytes, expected_hw: Tuple[int, int]) -> np.ndarra
 
     h, w = expected_hw
     if alpha.shape[:2] != (h, w):
-        interp = cv2.INTER_AREA if alpha.shape[0] > h else cv2.INTER_NEAREST
+        # 放大时走双线性插值，避免高像素照片上 3072px mask 放大后出现锯齿阶梯
+        interp = cv2.INTER_AREA if alpha.shape[0] > h else cv2.INTER_LINEAR
         alpha = cv2.resize(alpha, (w, h), interpolation=interp)
 
     return np.ascontiguousarray(alpha)

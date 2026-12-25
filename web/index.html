@@ -47,6 +47,15 @@
 
   <div class="rail-sep"></div>
 
+  <button class="tool" id="btnSam" title="AI 点选（SAM 2.1）：点一下精准抠出物体，Alt+点排除，Shift+点另选一个 (S)">
+    <svg viewBox="0 0 24 24" fill="none">
+      <circle cx="12" cy="12" r="7.5" stroke-dasharray="3.5 2.5"/>
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+      <path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/>
+    </svg>
+    <span>AI点选</span>
+  </button>
+
   <button class="tool" id="btnLasso" title="磁性套索：沿物体边缘拖动，回到起点闭合 (L)">
     <svg viewBox="0 0 24 24" fill="none">
       <path d="M12 3.2c4.4 0 8 2.6 8 5.8 0 1.9-1.3 3.6-3.4 4.7"/>
@@ -165,6 +174,10 @@
 
   <div id="selFields" hidden>
     <div class="pop-title">智能选区</div>
+    <label class="field row">
+      <input type="checkbox" id="chkSam" checked>
+      <span>SAM 2.1 语义分割（点选 &amp; 框选精准贴边）<span class="fnote" id="samStatusNote"></span></span>
+    </label>
     <label class="field">
       <span>吸附半径 <b id="lblSnap">14</b> px<span class="fnote">套索贴边</span></span>
       <input type="range" id="rngSnap" min="4" max="40" value="14" step="1">
@@ -174,14 +187,23 @@
       <input type="range" id="rngTol" min="4" max="120" value="28" step="2">
     </label>
     <div class="pop-hint">
-      <b>套索</b>：贴边拖动，回到起点闭合<br>
-      <b>框选</b>：粗略框一块，松手自动收缩<br>
+      <b>AI点选</b>：点物体即选 · <kbd>Alt</kbd>+点排除 · <kbd>Shift</kbd>+点另选一个<br>
+      <b>套索</b>：贴边拖动，自动寻路闭合<br>
+      <b>框选</b>：粗略框一块，松手自动收缩到物体<br>
       <b>魔棒</b>：点一下选中颜色相近的一片
     </div>
   </div>
 
   <div class="pop-sep"></div>
   <div class="pop-title">修复参数</div>
+  <label class="field">
+    <span>修复模型<span class="fnote" id="ppStatusNote"></span></span>
+    <select id="selMethod">
+      <option value="lama">LaMa 极速（默认 · 零幻觉）</option>
+      <option value="powerpaint">LaMa + PowerPaint 混合精修（稳 · 真实纹理）</option>
+      <option value="powerpaint_pure">PowerPaint 纯扩散（大结构重构 · 偶发脑补）</option>
+    </select>
+  </label>
   <label class="field">
     <span>边缘外扩 <b id="lblExpand">6</b> px</span>
     <input type="range" id="rngExpand" min="0" max="40" value="6" step="1">
@@ -206,7 +228,7 @@
     <input type="checkbox" id="chkAutoClear" checked>
     <span>修复后自动清空涂抹</span>
   </label>
-  <div class="pop-hint">快捷键：<kbd>B</kbd> 画笔 · <kbd>E</kbd> 橡皮 · <kbd>L</kbd> 套索 · <kbd>K</kbd> 框选 · <kbd>W</kbd> 魔棒 · <kbd>[</kbd><kbd>]</kbd> 调笔刷 · <kbd>空格</kbd> 拖动画面 · <kbd>0</kbd> 适应窗口</div>
+  <div class="pop-hint">快捷键：<kbd>B</kbd> 画笔 · <kbd>E</kbd> 橡皮 · <kbd>S</kbd> AI点选 · <kbd>L</kbd> 套索 · <kbd>K</kbd> 框选 · <kbd>W</kbd> 魔棒 · <kbd>[</kbd><kbd>]</kbd> 调笔刷 · <kbd>空格</kbd> 拖动画面 · <kbd>0</kbd> 适应窗口</div>
 </div>
 
 <!-- ───────────────────────── 保存浮层 ───────────────────────── -->

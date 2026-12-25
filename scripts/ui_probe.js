@@ -326,9 +326,15 @@ function getJSON(url) {
     const grainInit = await evaluate(`JSON.stringify({
       val: document.getElementById('rngGrain').value,
       label: document.getElementById('lblGrain').textContent,
-      state: S.grain
+      state: S.grain,
+      methodVal: document.getElementById('selMethod') ? document.getElementById('selMethod').value : null,
+      methodOpts: document.getElementById('selMethod') ? Array.from(document.getElementById('selMethod').options).map(o => o.value) : [],
+      methodState: S.method
     })`);
     const gi = JSON.parse(grainInit);
+    ok(gi.methodVal === 'lama' && gi.methodState === 'lama', '修复模型默认选中 LaMa 极速', `→ ${gi.methodVal}`);
+    ok(gi.methodOpts.includes('lama') && gi.methodOpts.includes('powerpaint') && gi.methodOpts.includes('powerpaint_pure'),
+      '修复模型下拉框包含三档切换（lama / powerpaint / powerpaint_pure）', `→ ${gi.methodOpts.join(',')}`);
     ok(gi.val === '0' && gi.state === 0, '颗粒滑块默认关闭', `→ ${gi.val}`);
     ok(gi.label === '关', '关闭时标签显示「关」', `→ "${gi.label}"`);
 

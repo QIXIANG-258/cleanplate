@@ -15,18 +15,17 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | https://github.com/QIXIANG-258/cleanplate（公开，MIT） |
-| 当前版本 | `v0.03_2` —— 以 `app/__init__.py` 的 `__version__` 为准 |
-| 后端 | Python 3.13 + PyTorch 2.6（CUDA 12.4）+ FastAPI |
+| 当前版本 | `v0.04` —— 以 `app/__init__.py` 的 `__version__` 为准 |
+| 后端 | Python 3.13 + PyTorch 2.6（CUDA 12.4）+ FastAPI（可选 `transformers` / `diffusers` / `accelerate`，**不依赖 `torchvision`**） |
 | 前端 | 原生 JS，**零依赖、零构建**（没有 npm / 没有打包步骤） |
 | 服务 | `127.0.0.1:8240`（不要改端口占用 8235，那是另一个项目） |
 
 **许可构成**（别弄丢这三个文件）：
 
 - 本项目代码 **MIT** → `LICENSE`
-- 推理实现参照 IOPaint（`Sanster/IOPaint`）、模型来自 `advimman/lama`
-  （Samsung Research），均 **Apache-2.0** → `LICENSES/Apache-2.0.txt`
-- 三处来源的逐条说明 + 「权重不随仓库分发」的声明 → `NOTICE`
-- 权重文件**没有**进仓库，首次运行时按需下载（MD5 校验）
+- 推理实现参照 IOPaint（`Sanster/IOPaint`）、LaMa 来自 `advimman/lama`、可选 SAM 2.1 来自 `facebook/sam2.1-hiera-tiny`、可选 PowerPaint-V1 来自 `open-mmlab/PowerPaint`，均 **Apache-2.0** → `LICENSES/Apache-2.0.txt`
+- 全部第三方来源的逐条说明 + 「所有权重均不随仓库分发」的声明 → `NOTICE`
+- 权重文件**一律不进仓库**（`models/` 整目录 gitignore），首次运行时按需下载
 
 ---
 
@@ -93,24 +92,27 @@ scripts\setup.bat cpu      :: 纯 CPU 版
 ```
 app/                    后端（无前端依赖，纯推理 + HTTP）
   config.py             所有可调参数，全部支持 IOPAINT_* 环境变量覆盖
-  lama.py               权重下载（多源 + MD5 校验）+ 模型加载 + 前向推理
-  engine.py             推理编排：设备选择、显存保护、分区推理、合成
+  lama.py               LaMa 权重下载（多源 + MD5 校验）+ 模型加载 + 前向推理
+  select.py             第一层后端选区：MBD 显著性 + Lab GrabCut + 引导滤波、CIE Lab ΔE 魔棒
+  sam2.py               第二层可选语义选区：SAM 2.1 Hiera Tiny（零 torchvision、特征缓存、纯度打分）
+  powerpaint.py         第二层可选扩散去杂物：PowerPaint-V1（惰性加载、bf16 / NaN 保护、混合与纯扩散）
+  engine.py             推理编排：设备选择、显存保护、分区大上下文、接缝色差扩散、严格向内羽化合成
   grain.py              颗粒再注入（默认关闭，详见下文）
-  imaging.py            图像工具：归一化、补边、mask 解析、读写
+  imaging.py            图像工具：归一化、5-smooth FFT 补边、线性 mask 解析、读写
   session.py            编辑会话：原图 / 当前图 / 撤销历史（存磁盘）
   server.py             FastAPI 路由 + 静态文件
 
 web/                    前端（原生 JS，没有构建步骤）
   index.html            单页
-  app.js                主逻辑（工具切换、画 mask、修复、撤销、保存）
-  select.js             智能选区内核（套索 / 粗框收缩 / 魔棒）
+  app.js                主逻辑（工具切换、画 mask、AI点选、三档修复模型、撤销、保存）
+  select.js             前端智能选区内核（3 通道彩色 Sobel + 有界 Dijkstra Livewire 套索 + 离线降级）
   style.css
 
 scripts/
   run_all_checks.js     ★ 统一验收入口，改完代码跑这个
-  selftest.py           后端引擎自检（45 项）
-  ui_probe.js           界面主流程（30 项）
-  select_probe.js       智能选区（23 项）
+  selftest.py           后端引擎与选区自检（56 项）
+  ui_probe.js           界面主流程与三档设置（32 项）
+  select_probe.js       智能选区与 AI点选（27 项）
   pick_probe.js         选片窗口（24 项）
   diag_grain.py         颗粒滑块标定诊断（不是回归测试，是分析工具）
   exp_*.py              一次性实验脚本（历史留档，别当测试跑）
@@ -118,17 +120,20 @@ scripts/
 
 docs/                   调研与实测文档（随仓库发布，是项目的一部分）
 samples/                测试图 —— **只放合成图**，规则见下文
-models/                 权重缓存（gitignore）
+models/                 权重缓存（整目录 gitignore：big-lama.pt / sam2.1-hiera-tiny / powerpaint-v1）
 output/ .session/ .cache/  运行时产物（gitignore）
 ```
 
 ### 主要 API
 
 ```
-GET  /api/status                      设备、版本、模型就绪状态
-GET  /api/fs/roots | list | thumb | preview    文件浏览器（选片界面用）
-POST /api/session/open | upload        打开一张图
-POST /api/session/{sid}/inpaint        核心：修复
+GET  /api/status                                  设备、版本、LaMa / SAM2 / PowerPaint 就绪状态
+POST /api/sam2/download                           按需后台下载 SAM 2.1 权重
+POST /api/powerpaint/download                     按需后台下载 PowerPaint-V1 权重
+GET  /api/fs/roots | list | thumb | preview       文件浏览器（选片界面用）
+POST /api/session/open | upload                   打开一张图（并异步预热 SAM 2.1 图像特征）
+POST /api/session/{sid}/select/box | points | wand 后端智能选区（SAM 2.1 / GrabCut / Lab 魔棒）
+POST /api/session/{sid}/inpaint                   核心：修复（method: lama / powerpaint / powerpaint_pure / cv2）
 POST /api/session/{sid}/undo | redo | reset | save
 GET  /api/session/{sid}/image | original
 ```
@@ -138,7 +143,7 @@ GET  /api/session/{sid}/image | original
 ## 测试：跑法与三个坑
 
 ```bat
-node scripts\run_all_checks.js              :: 四套全跑（122 项）
+node scripts\run_all_checks.js              :: 四套全跑（139 项）
 node scripts\run_all_checks.js --only=select  :: 只跑一套
 ```
 
@@ -229,21 +234,12 @@ node scripts/run_all_checks.js; kill %1
 局部标准差的窗口系数会随噪声空间相关性漂移，理论公式实测偏十几倍，
 会导致整个滑块失效（0.6 和 2.0 输出一模一样）。
 
-### 智能选区是零依赖传统算法
+### 智能选区与可选第二层模型（v0.04）
 
-`web/select.js`，三种交互共用一个**边缘代价图**（`SEL.buildCost()`：
-Sobel 梯度归一化后取 `max(0.02, 1 - sqrt(g))`）。长边上限 `SEL_MAX_SIDE = 900`。
-
-两个必须知道的约束：
-
-1. `SEL_MAX_SIDE` 必须定义在 IIFE **之前** —— 闭包内的 `buildCost` 引用它，
-   放后面会 `ReferenceError: Cannot access before initialization`
-2. 粗框收缩的阈值**不能取低分位**（代价图边缘被压到 0.02 下限，
-   低分位会让阈值过严、区域生长一步都走不出去）。用 `min(0.45, med + max(0.08, med*0.6))`
-3. 收缩失败**不能退回原框** —— 那等于工具没起作用。退化为内缩 18% 的矩形
-
-架构上 `SEL` 的四个函数签名就是「以后接分割模型」的接口边界，
-换 SAM 之类不需要重构 `app.js`。
+- **前端 Livewire 套索（`web/select.js`）**：3 通道彩色 Sobel + 局部有界 Dijkstra 最短路；保留 `SEL_MAX_SIDE = 900` 定义在 IIFE 之前的约束；修复/撤销/还原后必须清 `S.edgeCost`。
+- **后端纯算法选区（`app/select.py`）**：MBD + CIE Lab GrabCut + 引导滤波框选 & CIE Lab ΔE 魔棒，作为零额外模型时的主力与 SAM 2.1 的无感降级兜底。
+- **SAM 2.1（`app/sam2.py`）**：纯 OpenCV + PyTorch 实现预处理/后处理，**不要引入 `Sam2Processor`**（当前 `.venv` 无 `torchvision`）。框选必须 `multimask_output=True` + 纯度打分 + 框内钳位，低置信度（`< 0.65`）返回全零触发 GrabCut 回退；加载时同时预热 box 与 point 两个分支避免首次推理冷启动超时。
+- **PowerPaint-V1（`app/powerpaint.py`）**：通过 `StableDiffusionInpaintPipeline` 加载时显式传 `feature_extractor=None, safety_checker=None, requires_safety_checker=False`；bf16 显卡跑 `torch.bfloat16`，旧卡必须 `pipe.vae.to(torch.float32)` + `force_upcast=True` 防止 fp16 VAE 溢出 NaN。提供 `powerpaint`（LaMa 打底 + `strength=0.76`）和 `powerpaint_pure`（纯扩散 `strength=1.0, guidance=10.0`）两档，**两者仍必须走 `_composite()`，选区外 100% bit 级不变**。
 
 ---
 
@@ -383,9 +379,11 @@ git check-ignore -v --no-index samples/xxx.jpg   # 验证规则真的匹配
 ## 当前状态
 
 - `main` 与远端同步，工作区干净
-- 最新 Release：`v0.03_2`
-- 122 项测试全绿（45 / 30 / 23 / 24）
+- 当前版本：`v0.04`
+- 139 项测试全绿（56 / 32 / 27 / 24）
+- 核心能力：
+  - 第一层（纯算法）：MBD+Lab GrabCut 框选、CIE Lab ΔE 魔棒、彩色 Livewire 套索、大上下文分区 LaMa、5-smooth FFT 补边、接缝色差扩散、严格向内羽化
+  - 第二层（可选按需下载）：SAM 2.1 Hiera Tiny 语义点选/框选 + PowerPaint-V1 混合/纯扩散两档（与 LaMa 构成设置内三档切换）
 - 已知遗留：
-  - 大面积补全仍受 LaMa 能力边界限制（方向已转为缩小选区）
-  - 权重托管方（`Sanster/models`）**没有 LICENSE 文件**，权重授权无明文。
-    当前做法是不分发权重、只引用下载地址，并在 `NOTICE` 里写明
+  - LaMa 权重托管方（`Sanster/models`）**没有 LICENSE 文件**，权重授权无明文。
+    当前做法是所有权重均不随仓库分发、按需下载至 `models/`，并在 `NOTICE` 里逐条写明

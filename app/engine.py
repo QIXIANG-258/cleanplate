@@ -16,8 +16,9 @@ from loguru import logger
 
 from . import config
 from .grain import inject_grain
-from .imaging import pad_img_to_modulo, resize_max_size
+from .imaging import pad_fft_smooth, pad_img_to_modulo, resize_max_size
 from .lama import LamaModel, ModelDownloader, cv2_inpaint
+from .powerpaint import PowerPaintEngine
 
 
 def pick_device(pref: str = "auto") -> str:
@@ -66,6 +67,7 @@ class InpaintEngine:
         self.model_path = config.MODELS_DIR / config.MODEL_FILENAME
         self.downloader = ModelDownloader(config.MODEL_URLS, self.model_path, config.MODEL_MD5)
         self._model: Optional[LamaModel] = None
+        self.powerpaint = PowerPaintEngine(device=self.device_pref)
         self._lock = threading.RLock()
         self._load_error: str = ""
 
@@ -89,6 +91,7 @@ class InpaintEngine:
             "model_path": str(self.model_path),
             "max_side": self.max_side,
             "download": self.downloader.state(),
+            "powerpaint": self.powerpaint.status(),
             "error": self._load_error,
         }
 
@@ -136,7 +139,7 @@ class InpaintEngine:
         mask_alpha: np.ndarray,
         expand: int = config.DEFAULT_EXPAND,
         max_side: Optional[int] = None,
-        feather: float = 0.8,
+        feather: float = 1.6,
         method: str = "lama",
         tile: bool = True,
         grain: float = config.DEFAULT_GRAIN,
@@ -148,7 +151,7 @@ class InpaintEngine:
         expand    : mask 向外膨胀像素数
         max_side  : 单块送模型的长边上限（None 用默认值）
         feather   : 合成时边缘羽化强度（像素），0 表示硬边
-        method    : lama（默认）/ cv2（零模型快速模式）
+        method    : lama（默认）/ powerpaint（LaMa+PowerPaint 混合精修）/ powerpaint_pure（纯扩散）/ cv2（零模型快速模式）
         tile      : True 走分区域推理（大图清晰得多），False 退回整图缩放
         grain     : 颗粒再注入强度，0 表示关掉
 
@@ -179,16 +182,34 @@ class InpaintEngine:
             # 快速模式补出来的更平滑，同样需要颗粒补偿
             if grain and grain > 0:
                 out = inject_grain(image_rgb, out, mask, strength=grain)
-            return self._composite(image_rgb, out, mask, feather), time.time() - t0
+            return self._composite(image_rgb, out, mask, feather, expand_eff=expand_eff), time.time() - t0
 
         # 3) 准备模型
-        if not self.model_ready and not self.ensure_model(blocking=True):
-            raise RuntimeError(self._load_error or "模型未就绪")
+        if method in ("lama", "powerpaint"):
+            if not self.model_ready and not self.ensure_model(blocking=True):
+                raise RuntimeError(self._load_error or "模型未就绪")
 
         limit = max_side or self.max_side
 
         # 4) 推理
-        if tile:
+        if method == "powerpaint":
+            if not self.powerpaint.ensure_model(allow_download=False):
+                raise RuntimeError(self.powerpaint.status().get("error") or "精修模型未就绪")
+            lama_base = (
+                self._inpaint_regions(image_rgb, mask, limit)
+                if tile
+                else self._inpaint_full(image_rgb, mask, limit)
+            )
+            result_full = self._refine_regions_powerpaint(
+                image_rgb, lama_base, mask, limit, pure=False
+            )
+        elif method == "powerpaint_pure":
+            if not self.powerpaint.ensure_model(allow_download=False):
+                raise RuntimeError(self.powerpaint.status().get("error") or "精修模型未就绪")
+            result_full = self._refine_regions_powerpaint(
+                image_rgb, image_rgb, mask, limit, pure=True
+            )
+        elif tile:
             result_full = self._inpaint_regions(image_rgb, mask, limit)
         else:
             result_full = self._inpaint_full(image_rgb, mask, limit)
@@ -200,7 +221,7 @@ class InpaintEngine:
             result_full = inject_grain(image_rgb, result_full, mask, strength=grain)
 
         # 5) 只在选区合成，选区外保持原始像素完全不变
-        out = self._composite(image_rgb, result_full, mask, feather)
+        out = self._composite(image_rgb, result_full, mask, feather, expand_eff=expand_eff)
         elapsed = time.time() - t0
         logger.info(
             f"修复完成 {w}x{h}（{method}{'/' + ('分区' if tile else '整图')}，"
@@ -227,14 +248,14 @@ class InpaintEngine:
         else:
             work, mwork = image, mask
 
-        img_pad = pad_img_to_modulo(work, config.PAD_MOD)
-        mask_pad = pad_img_to_modulo(mwork, config.PAD_MOD)[:, :, 0]
+        img_pad = pad_fft_smooth(work, config.PAD_MOD)
+        mask_pad = pad_fft_smooth(mwork, config.PAD_MOD)[:, :, 0]
         wh, ww = work.shape[:2]
         pred = self._run_model(img_pad, mask_pad)[:wh, :ww]
 
         if scale != 1.0:
             pred = cv2.resize(pred, (w, h), interpolation=cv2.INTER_LANCZOS4)
-        return pred
+        return self._match_seam_color(image, pred, mask)
 
     # -------------------------------------------------- 分区模式
 
@@ -242,14 +263,14 @@ class InpaintEngine:
     MIN_TILE = 640          # 瓦片最小边长
 
     def _inpaint_regions(self, image: np.ndarray, mask: np.ndarray, limit: int) -> np.ndarray:
-        """只把有选区的区域裁出来，按**原始分辨率**送模型。
+        """按连通选区裁剪并送模型：小缺陷保 1:1 细节，大物体保全局结构，零跨瓦片重影。
 
-        为什么必须这么做：
-          整图缩放（比如 7502px 压到 2560）之后，模型补出来的内容只有 1/3 分辨率，
-          再放大回原图就是一团糊。改成「只裁选区附近的区域」之后，绝大多数情况下
-          模型看到的就是原始像素，补出来的细节立刻清晰。顺带还省显存。
-        区域特别大时（比如用户一笔刷满全图），再切成带重叠的瓦片，
-        用距离边缘的渐变权重做混合，避免出现瓦片接缝。
+        相比早期实现的四项关键改进：
+          1. 充足上下文边距（0.85 × 选区跨度，至少 160px）：让 LaMa FFC 看全周围栏杆/墙面/天空渐变。
+          2. 绝不把单个连通大洞切进多块瓦片：单连通域一次整体推理，彻底消除瓦片拼接重影。
+          3. 甜点分辨率自适应：小缺陷（<= LAMA_SWEET_HOLE）严格 1:1 原分辨率；
+             大洞按比例对齐到 LaMa FFC 甜点尺度（>= LAMA_SWEET_MIN_CROP），结构更连贯。
+          4. 5-smooth FFT 补边 + 原始预测边界残差扩散：规避 cuFFT 慢质数并抹平补丁色差接缝。
         """
         H, W = image.shape[:2]
         n, _labels, stats, _centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
@@ -261,61 +282,106 @@ class InpaintEngine:
         if not boxes:
             return self._inpaint_full(image, mask, limit)
 
-        # 挨得近的区域合并，免得同一个物体被拆成几块分别补，接不上
-        boxes = self._merge_boxes(boxes, gap=max(48, limit // 12))
+        # 挨得近的区域合并，免得同一个物体被拆成几块分别补；
+        # 间距收紧到 <= 96px，避免画面左右两侧无关路人被强行并成整图大块导致分辨率下降
+        boxes = self._merge_boxes(boxes, gap=min(96, max(48, limit // 24)))
         logger.debug(f"分区推理：{n - 1} 个连通块 -> 合并为 {len(boxes)} 个区域")
 
-        acc = np.zeros((H, W, 3), np.float32)
-        wsum = np.zeros((H, W), np.float32)
-        tile_limit = max(self.MIN_TILE, limit)
+        out = image.copy()
 
         for bx0, by0, bx1, by1 in boxes:
             bw, bh = bx1 - bx0, by1 - by0
-            # 上下文边距：给模型一些周围环境，补出来的内容才合理
-            margin = int(min(384, max(96, 0.35 * max(bw, bh))))
+            hole_span = max(bw, bh)
+            # 充足上下文：让 FFC 全局卷积看到完整的背景走向与明暗渐变
+            margin = min(max(H, W), max(160, int(0.85 * hole_span)))
             cx0, cy0 = max(0, bx0 - margin), max(0, by0 - margin)
             cx1, cy1 = min(W, bx1 + margin), min(H, by1 + margin)
 
-            tiles = self._plan_tiles(cx0, cy0, cx1, cy1, tile_limit, self.TILE_OVERLAP)
-            single = len(tiles) == 1
+            crop = image[cy0:cy1, cx0:cx1]
+            cmask = mask[cy0:cy1, cx0:cx1]
+            ch, cw = crop.shape[:2]
+            crop_span = max(ch, cw)
 
-            for tx0, ty0, tx1, ty1 in tiles:
-                crop = image[ty0:ty1, tx0:tx1]
-                cmask = mask[ty0:ty1, tx0:tx1]
-                pred = self._run_tile(crop, cmask, limit)
-                th, tw = pred.shape[:2]
+            # 甜点分辨率：小缺陷保 1:1 清晰度，大物体压到 LaMa 最擅长的结构尺度
+            eff_limit = limit
+            if config.LAMA_SWEET_HOLE > 0 and hole_span > config.LAMA_SWEET_HOLE:
+                target_scale = config.LAMA_SWEET_HOLE / float(hole_span)
+                target_crop = max(
+                    config.LAMA_SWEET_MIN_CROP, int(round(crop_span * target_scale))
+                )
+                eff_limit = min(limit, target_crop) if limit else target_crop
 
-                if single:
-                    weights = np.ones((th, tw), np.float32)
-                else:
-                    weights = self._ramp_weights(th, tw, self.TILE_OVERLAP // 2)
-                # 只在选区里累加，选区外一点都不碰
-                weights = weights * (cmask > 0)
-                acc[ty0:ty1, tx0:tx1] += pred.astype(np.float32) * weights[:, :, None]
-                wsum[ty0:ty1, tx0:tx1] += weights
+            pred = self._run_tile(crop, cmask, eff_limit)
+            # 必须在贴回原图之前对原始 pred 做接缝色差扩散（外环上 pred 才含模型真实偏移）
+            pred = self._match_seam_color(crop, pred, cmask)
 
-        covered = wsum > 1e-6
-        out = image.copy()
-        blended = (acc / np.maximum(wsum, 1e-6)[:, :, None]).clip(0, 255).astype(np.uint8)
-        out[covered] = blended[covered]
+            sub_out = out[cy0:cy1, cx0:cx1]
+            sub_out[cmask > 0] = pred[cmask > 0]
+
+        return out
+
+    def _refine_regions_powerpaint(
+        self,
+        image: np.ndarray,
+        base_img: np.ndarray,
+        mask: np.ndarray,
+        limit: int,
+        pure: bool = False,
+    ) -> np.ndarray:
+        """PowerPaint-V1 分区推理：
+          · pure=False（混合精修）：从 LaMa 抹净的 base_img 出发，strength=0.76，稳且质感真；
+          · pure=True （纯扩散）：直接从原图出发，strength=1.0，大面积结构重构最利落。
+        """
+        H, W = image.shape[:2]
+        n, _labels, stats, _centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
+        boxes = [
+            (int(x), int(y), int(x + bw), int(y + bh))
+            for x, y, bw, bh, area in stats[1:]
+            if area >= 16
+        ]
+        if not boxes:
+            return base_img
+
+        boxes = self._merge_boxes(boxes, gap=min(96, max(48, limit // 24)))
+        out = base_img.copy()
+
+        for bx0, by0, bx1, by1 in boxes:
+            bw, bh = bx1 - bx0, by1 - by0
+            margin = min(max(H, W), max(160, int(0.85 * max(bw, bh))))
+            cx0, cy0 = max(0, bx0 - margin), max(0, by0 - margin)
+            cx1, cy1 = min(W, bx1 + margin), min(H, by1 + margin)
+
+            crop_orig = image[cy0:cy1, cx0:cx1]
+            crop_in = base_img[cy0:cy1, cx0:cx1]
+            cmask = mask[cy0:cy1, cx0:cx1]
+
+            if pure:
+                pred = self.powerpaint.refine_crop(
+                    crop_in, cmask, strength=1.0, guidance=10.0
+                )
+            else:
+                pred = self.powerpaint.refine_crop(crop_in, cmask)
+            pred = self._match_seam_color(crop_orig, pred, cmask)
+            sub_out = out[cy0:cy1, cx0:cx1]
+            sub_out[cmask > 0] = pred[cmask > 0]
+
         return out
 
     def _run_tile(self, crop: np.ndarray, cmask: np.ndarray, limit: int) -> np.ndarray:
-        """对单个区域/瓦片跑一次推理，返回与原裁剪同尺寸的预测。"""
+        """对单个区域跑一次推理，返回与原裁剪同尺寸的原始预测。"""
         h, w = crop.shape[:2]
         scale = 1.0
-        # 单块瓦片原则上不超过 tile_limit，所以这里通常不会触发缩放
         if limit and max(h, w) > limit:
             scale = limit / max(h, w)
-            nw, nh = max(1, int(w * scale + 0.5)), max(1, int(h * scale + 0.5))
+            nw, nh = max(16, int(w * scale + 0.5)), max(16, int(h * scale + 0.5))
             work = cv2.resize(crop, (nw, nh), interpolation=cv2.INTER_AREA)
             mwork = cv2.resize(cmask, (nw, nh), interpolation=cv2.INTER_AREA)
             mwork = (mwork > 8).astype(np.uint8) * 255
         else:
             work, mwork = crop, cmask
 
-        img_pad = pad_img_to_modulo(work, config.PAD_MOD)
-        mask_pad = pad_img_to_modulo(mwork, config.PAD_MOD)[:, :, 0]
+        img_pad = pad_fft_smooth(work, config.PAD_MOD)
+        mask_pad = pad_fft_smooth(mwork, config.PAD_MOD)[:, :, 0]
         wh, ww = work.shape[:2]
         pred = self._run_model(img_pad, mask_pad)[:wh, :ww]
 
@@ -405,19 +471,94 @@ class InpaintEngine:
             return self._run_model(img_small, mask_small, attempt + 1)
 
     @staticmethod
-    def _composite(
-        original: np.ndarray, painted: np.ndarray, mask: np.ndarray, feather: float
+    def _match_seam_color(
+        crop_orig: np.ndarray, pred_raw: np.ndarray, cmask: np.ndarray
     ) -> np.ndarray:
-        """把修复结果贴回原图。
+        """纯选区内无缝色调/亮度对齐（类泊松低频残差扩散）。
 
-        选区外一律用原始像素（bit 级不变），只有选区内采用模型输出。
-        边缘做一点羽化，避免出现生硬的接缝。
+        LaMa 原始输出在选区外环上常带有 ±2~8 级的轻微偏色或亮度漂移，
+        在天空、墙面、皮肤等平滑区域贴回原图时会留下隐约的“创可贴”边界。
+        这里提取外环 1~5px 上的残差 (crop_orig - pred_raw)，经多尺度归一化高斯松弛
+        平滑扩散进选区内部并加回 pred_raw，仅消除低频接缝跳变，保留 100% 内部纹理，
+        且最终合成仍在选区内完成，绝不触碰选区外任何像素。
         """
-        alpha = mask.astype(np.float32) / 255.0
-        if feather and feather > 0:
-            alpha = cv2.GaussianBlur(alpha, (0, 0), sigmaX=float(feather))
-            alpha = np.clip(alpha * 1.6, 0.0, 1.0)
-        alpha = alpha[:, :, None]
+        m = cmask > 0
+        if not np.any(m):
+            return pred_raw
 
-        out = original.astype(np.float32) * (1.0 - alpha) + painted.astype(np.float32) * alpha
+        k_out = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11))
+        ring = (cv2.dilate(cmask, k_out, iterations=1) > 0) & (~m)
+        if np.count_nonzero(ring) < 8:
+            return pred_raw
+
+        orig_f = crop_orig.astype(np.float32)
+        pred_f = pred_raw.astype(np.float32)
+        # 夹取单像素极端跳变，避免强边缘纹理抖动拉偏低频偏移场
+        res = np.clip(orig_f - pred_f, -24.0, 24.0)
+
+        ch, cw = cmask.shape
+        ds = min(1.0, 256.0 / max(ch, cw))
+        sw, sh = max(8, int(round(cw * ds))), max(8, int(round(ch * ds)))
+
+        r_w = ring.astype(np.float32)
+        if ds < 1.0:
+            w_s = cv2.resize(r_w, (sw, sh), interpolation=cv2.INTER_AREA)
+            val_s = cv2.resize(res * r_w[:, :, None], (sw, sh), interpolation=cv2.INTER_AREA)
+            m_s = cv2.resize(m.astype(np.float32), (sw, sh), interpolation=cv2.INTER_AREA) > 0.25
+            bc_mask = (w_s > 0.05) & (~m_s)
+            bc_val = np.zeros((sh, sw, 3), np.float32)
+            bc_val[bc_mask] = val_s[bc_mask] / np.maximum(w_s[bc_mask, None], 1e-5)
+        else:
+            m_s = m
+            bc_mask = ring
+            bc_val = np.zeros((sh, sw, 3), np.float32)
+            bc_val[bc_mask] = res[bc_mask]
+
+        if not np.any(bc_mask) or not np.any(m_s):
+            return pred_raw
+
+        mean_res = np.median(bc_val[bc_mask], axis=0)
+        field = np.zeros((sh, sw, 3), np.float32)
+        field[m_s] = mean_res
+        field[bc_mask] = bc_val[bc_mask]
+
+        w_act = (m_s | bc_mask).astype(np.float32)
+        for sigma in (16.0, 8.0, 4.0, 2.0, 1.0, 1.0):
+            num = cv2.GaussianBlur(field * w_act[:, :, None], (0, 0), sigmaX=sigma)
+            den = cv2.GaussianBlur(w_act, (0, 0), sigmaX=sigma)
+            upd = num / np.maximum(den[:, :, None], 1e-5)
+            field[m_s] = upd[m_s]
+            field[bc_mask] = bc_val[bc_mask]
+
+        delta = cv2.resize(field, (cw, ch), interpolation=cv2.INTER_LINEAR) if ds < 1.0 else field
+        return np.clip(pred_f + delta + 0.5, 0, 255).astype(np.uint8)
+
+    @staticmethod
+    def _composite(
+        original: np.ndarray,
+        painted: np.ndarray,
+        mask: np.ndarray,
+        feather: float,
+        expand_eff: Optional[int] = None,
+    ) -> np.ndarray:
+        """把修复结果贴回原图（严格向内距离场羽化）。
+
+        硬约束保证：
+          · 选区外（mask == 0）处 alpha 严格为 0 —— 哪怕紧贴边界外 1px 也 bit 级不变，
+            彻底杜绝旧版 GaussianBlur 向选区外泄漏的问题。
+          · 羽化过渡带完全落在外扩安全环（<= expand_eff）内，用户实际涂抹的物体核心
+            100% 采用修复结果，绝不留下残影。
+        """
+        if not feather or feather <= 0:
+            alpha = (mask > 0).astype(np.float32)
+        else:
+            dist_in = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
+            cap = float(expand_eff) if expand_eff is not None else max(2.0, float(feather) * 2.5)
+            w_f = min(max(float(feather) * 2.5, 1.5), max(1.5, cap))
+            t = np.clip(dist_in / w_f, 0.0, 1.0)
+            alpha = t * t * (3.0 - 2.0 * t)
+            alpha[mask == 0] = 0.0
+        alpha3 = alpha[:, :, None]
+
+        out = original.astype(np.float32) * (1.0 - alpha3) + painted.astype(np.float32) * alpha3
         return np.clip(out + 0.5, 0, 255).astype(np.uint8)

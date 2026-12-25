@@ -2,10 +2,8 @@
 .venv/
 venv/
 
-# 模型权重（约 200MB，按需下载，不进版本库）
-models/*.pt
-models/*.part
-models/*.onnx
+# 模型权重（按需下载，绝不进版本库：含 big-lama.pt / sam2.1-hiera-tiny / powerpaint-v1）
+models/
 
 # 处理结果与临时数据
 output/

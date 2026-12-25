@@ -18,6 +18,7 @@ const S = {
   expand: 6,
   maxSide: 2560,
   grain: 0,          // 默认关。实测补全区主要问题不在颗粒层（见 config.py 注释）
+  method: 'lama',    // lama | powerpaint | powerpaint_pure
   useCv2: false,
   tile: true,
   autoClear: true,
@@ -33,15 +34,23 @@ const S = {
   lastPos: null,
   pendingFile: null,
 
-  /* --- 智能选区（传统算法） --- */
-  tool: 'brush',        // brush | eraser | lasso | shrink | wand
-  edgeCost: null,       // 边缘代价图（懒构建，换图时清掉）
+  /* --- 智能选区（第一层传统算法 + 第二层 SAM 2.1） --- */
+  tool: 'brush',        // brush | eraser | sam | lasso | shrink | wand
+  useSam: true,         // 框选与点选优先使用 SAM 2.1（未下载时框选自动回退 GrabCut）
+  samPoints: [],        // 当前 SAM 点选组的控制点 [{x, y, label}]（图像坐标）
+  samBaseMask: null,    // 本组 SAM 点选前的 mask 快照（支持 +/- 实时替换细化 & Esc 撤销）
+  samStatus: null,
+  ppStatus: null,
+  edgeCost: null,       // 边缘代价图（懒构建，换图/修复/撤销时清掉）
   lassoPts: [],         // 磁性套索已确认的点（图像坐标）
+  lassoAnchor: null,    // 上一个已确认锚点（代价图坐标，Livewire 寻路起点）
+  lassoLive: [],        // 锚点到当前吸附点的实时 Livewire 预览路径（图像坐标）
   lassoTip: null,       // 当前吸附到的点
   boxStart: null,       // 粗框起点（图像坐标）
   boxNow: null,         // 粗框当前点
-  selSnapRadius: 14,    // 吸附半径（屏幕像素）：越大越爱跳边
+  selSnapRadius: 14,    // 吸附半径（屏幕像素）：已按缩放换算到代价图
   selTolerance: 28,     // 魔棒容差 0~120
+  selReqToken: 0,       // 防止异步选区请求乱序写回已清空的 mask
 };
 
 const MASK_MAX_SIDE = 3072;   // mask 画布长边上限，兼顾精度与内存
@@ -188,7 +197,7 @@ function render() {
 function drawSelectOverlay(ox, oy, scale) {
   const toScreen = (p) => ({ x: ox + p.x * scale, y: oy + p.y * scale });
 
-  // 磁性套索：已确认的路径 + 到光标的橡皮筋
+  // 磁性套索：已确认的路径 + 锚点到光标的实时 Livewire 贴边线
   if (S.lassoing && S.lassoPts.length) {
     vctx.save();
     vctx.strokeStyle = 'rgba(255,176,32,.95)';
@@ -203,6 +212,21 @@ function drawSelectOverlay(ox, oy, scale) {
     }
     vctx.stroke();
 
+    if (S.lassoLive && S.lassoLive.length > 1) {
+      vctx.strokeStyle = 'rgba(255,220,100,.95)';
+      vctx.lineWidth = 1.5;
+      vctx.setLineDash([4, 3]);
+      vctx.beginPath();
+      const l0 = toScreen(S.lassoLive[0]);
+      vctx.moveTo(l0.x, l0.y);
+      for (let i = 1; i < S.lassoLive.length; i++) {
+        const lp = toScreen(S.lassoLive[i]);
+        vctx.lineTo(lp.x, lp.y);
+      }
+      vctx.stroke();
+      vctx.setLineDash([]);
+    }
+
     // 起点标记（提示「回到这里闭合」）
     vctx.fillStyle = 'rgba(255,176,32,.95)';
     vctx.beginPath();
@@ -211,6 +235,15 @@ function drawSelectOverlay(ox, oy, scale) {
     vctx.strokeStyle = 'rgba(0,0,0,.6)';
     vctx.lineWidth = 1.5;
     vctx.stroke();
+
+    // 当前吸附点
+    if (S.lassoTip) {
+      const tip = toScreen(S.lassoTip);
+      vctx.fillStyle = 'rgba(255,240,170,.95)';
+      vctx.beginPath();
+      vctx.arc(tip.x, tip.y, 3, 0, Math.PI * 2);
+      vctx.fill();
+    }
     vctx.restore();
   }
 
@@ -227,6 +260,34 @@ function drawSelectOverlay(ox, oy, scale) {
     vctx.setLineDash([]);
     vctx.fillStyle = 'rgba(255,176,32,.08)';
     vctx.fillRect(rx, ry, rw, rh);
+    vctx.restore();
+  }
+
+  // AI 点选（SAM 2.1）：正点绿圆 (+)、负点红圆 (-)
+  if (S.samPoints && S.samPoints.length) {
+    vctx.save();
+    for (const pt of S.samPoints) {
+      const sp = toScreen(pt);
+      const isPos = pt.label > 0;
+      vctx.beginPath();
+      vctx.arc(sp.x, sp.y, 6, 0, Math.PI * 2);
+      vctx.fillStyle = isPos ? 'rgba(56,224,132,.95)' : 'rgba(255,98,86,.95)';
+      vctx.fill();
+      vctx.lineWidth = 1.8;
+      vctx.strokeStyle = 'rgba(12,14,18,.9)';
+      vctx.stroke();
+
+      vctx.beginPath();
+      vctx.strokeStyle = '#0d0f12';
+      vctx.lineWidth = 1.6;
+      vctx.moveTo(sp.x - 3, sp.y);
+      vctx.lineTo(sp.x + 3, sp.y);
+      if (isPos) {
+        vctx.moveTo(sp.x, sp.y - 3);
+        vctx.lineTo(sp.x, sp.y + 3);
+      }
+      vctx.stroke();
+    }
     vctx.restore();
   }
 }
@@ -270,6 +331,7 @@ function resetMask() {
   S.mask = c;
   // 换图后原来的边缘代价图就不能用了（尺寸/内容都变了）
   S.edgeCost = null;
+  S.selReqToken++;
   // 新画布是空的 —— 这里必须把 dirty 清掉。
   // 否则上一张图涂完直接开下一张，按 Enter 会拿这张空 mask 去修复，
   // 结果「什么都没涂也能点修复」，服务端还会白跑一次推理。
@@ -286,6 +348,9 @@ function hasMaskPaint() {
 
 function clearMask() {
   if (!S.mask) return;
+  S.selReqToken++;
+  S.samPoints = [];
+  S.samBaseMask = null;
   maskCtx().clearRect(0, 0, S.mask.width, S.mask.height);
   S.maskDirty = false;
   render();
@@ -332,13 +397,19 @@ stage.addEventListener('pointerdown', (e) => {
   }
 
   /* ---- 智能选区工具 ---- */
+  if (S.tool === 'sam') {
+    doSamClick(screenToImage(l.x, l.y), e.altKey ? 0 : 1, e.shiftKey);
+    return;
+  }
   if (S.tool === 'lasso') {
     const p = screenToImage(l.x, l.y);
     const cm = edgeMap();
-    const c = { x: p.x * cm.scale / S.maskScale, y: p.y * cm.scale / S.maskScale };
-    const snapped = SEL.snapPoint(cm, c.x, c.y, S.selSnapRadius);
+    const c = toCM(p);
+    const snapped = SEL.snapPoint(cm, c.x, c.y, snapRadiusCM(cm));
     const pt = fromCM(snapped.x, snapped.y);
+    S.lassoAnchor = { x: snapped.x, y: snapped.y };
     S.lassoPts = [pt];
+    S.lassoLive = [];
     S.lassoTip = pt;
     capturePointer(stage, e.pointerId);
     S.lassoing = true;
@@ -388,17 +459,23 @@ stage.addEventListener('pointermove', (e) => {
     return;
   }
 
-  /* ---- 磁性套索：移动时持续吸附并追点 ---- */
+  /* ---- 磁性套索（Livewire）：沿边缘代价图实时寻路并按步提交锚点 ---- */
   if (S.lassoing && S.lassoPts.length) {
     const p = screenToImage(l.x, l.y);
     const cm = edgeMap();
-    const c = { x: p.x * cm.scale / S.maskScale, y: p.y * cm.scale / S.maskScale };
-    const snapped = SEL.snapPoint(cm, c.x, c.y, S.selSnapRadius);
+    const c = toCM(p);
+    const snapped = SEL.snapPoint(cm, c.x, c.y, snapRadiusCM(cm));
     const pt = fromCM(snapped.x, snapped.y);
-    const last = S.lassoPts[S.lassoPts.length - 1];
-    // 离上一个点够远才记一个，避免点上万个把内存吃满
-    if (Math.hypot(pt.x - last.x, pt.y - last.y) > 3 / S.maskScale) {
-      S.lassoPts.push(pt);
+    const anchor = S.lassoAnchor || toCM(S.lassoPts[S.lassoPts.length - 1]);
+    const seg = SEL.findPath(cm, anchor.x, anchor.y, snapped.x, snapped.y);
+    const segImg = seg.map((q) => fromCM(q.x, q.y));
+
+    if (Math.hypot(snapped.x - anchor.x, snapped.y - anchor.y) >= 14) {
+      for (let i = 1; i < segImg.length; i++) S.lassoPts.push(segImg[i]);
+      S.lassoAnchor = { x: snapped.x, y: snapped.y };
+      S.lassoLive = [];
+    } else {
+      S.lassoLive = segImg;
     }
     S.lassoTip = pt;
     render();
@@ -422,10 +499,23 @@ function endInteract(e) {
     stage.classList.remove('panning');
   }
 
-  /* ---- 套索收尾：闭合路径并填充 ---- */
+  /* ---- 套索收尾：提交末段 Livewire 并沿边闭合填充 ---- */
   if (S.lassoing) {
     S.lassoing = false;
+    if (S.lassoLive && S.lassoLive.length > 1) {
+      for (let i = 1; i < S.lassoLive.length; i++) S.lassoPts.push(S.lassoLive[i]);
+    }
     if (S.lassoPts.length >= 3) {
+      const cm = edgeMap();
+      const firstCM = toCM(S.lassoPts[0]);
+      const lastCM = toCM(S.lassoPts[S.lassoPts.length - 1]);
+      const gap = Math.hypot(firstCM.x - lastCM.x, firstCM.y - lastCM.y);
+      if (gap >= 4 && gap <= 180) {
+        const closeSeg = SEL.findPath(cm, lastCM.x, lastCM.y, firstCM.x, firstCM.y);
+        for (let i = 1; i < closeSeg.length - 1; i++) {
+          S.lassoPts.push(fromCM(closeSeg[i].x, closeSeg[i].y));
+        }
+      }
       fillPolygon(S.lassoPts);
     }
     resetSelectState();
@@ -452,50 +542,179 @@ stage.addEventListener('contextmenu', (e) => e.preventDefault());
 
 /* ---------------------------------------------------------- 选区操作实现 */
 
-/** 粗框收缩：把矩形收缩到里面的物体轮廓 */
-function doShrink(a, b) {
-  const cm = edgeMap();
-  const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x);
-  const y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
-  if (x1 - x0 < 4 || y1 - y0 < 4) return;
-
-  // 图像坐标 -> 代价图坐标
-  const k = cm.scale / S.maskScale;
-  const rect = { x0: x0 * k, y0: y0 * k, x1: x1 * k, y1: y1 * k };
-
-  const res = SEL.shrinkToObject(cm, rect);
-  if (!res) return;
-
-  if (res.inside) {
-    // 收缩成功：填收缩后的区域
-    fillInsideMap(res, { x: res.x0, y: res.y0 }, cm.scale / S.maskScale);
-  } else {
-    // 长不开时不能退回「填满原框」—— 那就等于框选没起作用，用户会觉得工具坏了。
-    // 退而求其次：填一个内缩的矩形（砍掉 18%），至少比手画的框更收敛。
-    const inset = 0.18;
-    const dx = (x1 - x0) * inset, dy = (y1 - y0) * inset;
+/** 将后端返回的抗锯齿琥珀色 RGBA PNG 叠加绘制到 S.mask（零锯齿、GPU 加速） */
+async function drawMaskBlob(blob, token) {
+  const bmp = await createImageBitmap(blob);
+  try {
+    if (token !== S.selReqToken || !S.mask) return false;
     const ctx = maskCtx();
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = ACCENT;
-    ctx.fillRect(
-      Math.round((x0 + dx) * S.maskScale), Math.round((y0 + dy) * S.maskScale),
-      Math.round((x1 - x0 - dx * 2) * S.maskScale), Math.round((y1 - y0 - dy * 2) * S.maskScale)
-    );
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, 0, 0, S.mask.width, S.mask.height);
     ctx.restore();
     S.maskDirty = true;
+    render();
+    return true;
+  } finally {
+    bmp.close();
   }
 }
 
-/** 魔棒：点一下选中颜色相近的连通区域 */
-function doMagicWand(p) {
+/** 复制当前 mask 作为快照（供 SAM 2.1 多点细化与 Esc 撤销使用） */
+function snapshotMask() {
+  if (!S.mask) return null;
+  const c = document.createElement('canvas');
+  c.width = S.mask.width;
+  c.height = S.mask.height;
+  c.getContext('2d').drawImage(S.mask, 0, 0);
+  return c;
+}
+
+/** 取消当前 SAM 点选组，恢复点选前的 mask 状态 */
+function cancelSamSession() {
+  if (!S.samPoints.length) return;
+  S.selReqToken++;
+  if (S.mask && S.samBaseMask) {
+    const ctx = maskCtx();
+    ctx.clearRect(0, 0, S.mask.width, S.mask.height);
+    ctx.drawImage(S.samBaseMask, 0, 0);
+  }
+  S.samPoints = [];
+  S.samBaseMask = null;
+  render();
+}
+
+/** AI 点选（SAM 2.1）：正点 (+1) / Alt 负点 (0) / Shift 新建独立物体 */
+async function doSamClick(p, label, startNew) {
+  if (!S.mask || !S.session) return;
+  if (p.x < 0 || p.y < 0 || p.x > S.img.width || p.y > S.img.height) return;
+
+  if (startNew || S.samPoints.length === 0) {
+    S.samBaseMask = snapshotMask();
+    S.samPoints = [];
+  }
+  S.samPoints.push({ x: p.x, y: p.y, label });
+  render();
+
+  const token = ++S.selReqToken;
+  try {
+    const r = await fetch(`/api/session/${S.session.id}/select/points`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        points: S.samPoints.map((q) => [q.x, q.y]),
+        labels: S.samPoints.map((q) => q.label),
+        mask_w: S.mask.width,
+        mask_h: S.mask.height,
+      }),
+    });
+    if (!r.ok) {
+      let msg = `AI 点选失败 HTTP ${r.status}`;
+      try { const j = await r.json(); msg = j.detail || j.error || msg; } catch { /* ignore */ }
+      if (r.status === 503 && S.samStatus && S.samStatus.supported && !S.samStatus.downloading) {
+        api('/api/sam2/download', { method: 'POST' }).catch(() => {});
+        toast('正在后台下载 SAM 2.1 模型（~156 MB），稍后再点即可', 'ok');
+      } else {
+        toast(msg, 'err');
+      }
+      S.samPoints.pop();
+      render();
+      return;
+    }
+    const bmp = await createImageBitmap(await r.blob());
+    try {
+      if (token !== S.selReqToken || !S.mask) return;
+      const ctx = maskCtx();
+      ctx.save();
+      ctx.clearRect(0, 0, S.mask.width, S.mask.height);
+      if (S.samBaseMask) ctx.drawImage(S.samBaseMask, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bmp, 0, 0, S.mask.width, S.mask.height);
+      ctx.restore();
+      S.maskDirty = true;
+      render();
+    } finally {
+      bmp.close();
+    }
+  } catch (e) {
+    toast(String(e.message || e), 'err');
+  }
+}
+
+/** 粗框收缩：优先走后端 SAM 2.1 / MBD + Lab GrabCut，异常时回退到修复后的前端算法 */
+async function doShrink(a, b) {
+  const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x);
+  const y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+  if (x1 - x0 < 4 || y1 - y0 < 4 || !S.mask) return;
+
+  const token = ++S.selReqToken;
+  if (S.session) {
+    try {
+      const r = await fetch(`/api/session/${S.session.id}/select/box`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          x0, y0, x1, y1,
+          use_sam: S.useSam,
+          mask_w: S.mask.width,
+          mask_h: S.mask.height,
+        }),
+      });
+      if (r.ok) {
+        await drawMaskBlob(await r.blob(), token);
+        return;
+      }
+    } catch { /* 回退前端离线算法 */ }
+  }
+
+  if (token !== S.selReqToken) return;
+  const cm = edgeMap();
+  const k = cm.scale / S.maskScale;
+  const rect = { x0: x0 * k, y0: y0 * k, x1: x1 * k, y1: y1 * k };
+  const res = SEL.shrinkToObject(cm, rect);
+  if (res && res.inside) {
+    fillInsideMap(res, { x: res.x0, y: res.y0 }, k);
+    render();
+  }
+}
+
+/** 魔棒：优先走后端 CIE Lab 感知色差 ΔE 连通域，异常时回退到 3 通道 RGB 魔棒 */
+async function doMagicWand(p) {
+  if (!S.mask) return;
+  const token = ++S.selReqToken;
+  if (S.session) {
+    try {
+      const r = await fetch(`/api/session/${S.session.id}/select/wand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          x: p.x,
+          y: p.y,
+          tolerance: S.selTolerance,
+          mask_w: S.mask.width,
+          mask_h: S.mask.height,
+        }),
+      });
+      if (r.ok) {
+        await drawMaskBlob(await r.blob(), token);
+        return;
+      }
+    } catch { /* 回退前端离线算法 */ }
+  }
+
+  if (token !== S.selReqToken) return;
   const cm = edgeMap();
   const k = cm.scale / S.maskScale;
   const x = Math.round(p.x * k), y = Math.round(p.y * k);
-  const tol = S.selTolerance;
-  const res = SEL.magicWand(cm, x, y, tol);
-  if (!res) return;
-  fillInsideMap(res, null, cm.scale / S.maskScale);
+  const res = SEL.magicWand(cm, x, y, S.selTolerance);
+  if (res) {
+    fillInsideMap(res, null, k);
+    render();
+  }
 }
 
 function applyBrush(ctx) {
@@ -550,15 +769,20 @@ function edgeMap() {
   return S.edgeCost;
 }
 
-/** 屏幕坐标 -> 边缘代价图坐标 */
+/** 图像坐标 -> 边缘代价图坐标 */
 function toCM(p) {
   const cm = edgeMap();
   return { x: p.x * cm.scale / S.maskScale, y: p.y * cm.scale / S.maskScale };
 }
-/** 边缘代价图坐标 -> 图像坐标（mask 坐标系） */
+/** 边缘代价图坐标 -> 图像坐标 */
 function fromCM(x, y) {
   const cm = edgeMap();
   return { x: x / cm.scale * S.maskScale, y: y / cm.scale * S.maskScale };
+}
+/** 把用户设置的屏幕像素吸附半径按当前缩放换算到代价图坐标，放大时不再乱跳 */
+function snapRadiusCM(cm) {
+  const imgToCM = cm.scale / S.maskScale;
+  return Math.max(2, Math.min(48, Math.round((S.selSnapRadius / Math.max(0.05, S.view.scale)) * imgToCM)));
 }
 
 /** 把一条闭合路径画进 mask（图像坐标数组） */
@@ -618,11 +842,15 @@ function fillInsideMap(res, origin, cmScale) {
 /** 清掉当前选区工具的半成品状态 */
 function resetSelectState() {
   S.lassoPts = [];
+  S.lassoAnchor = null;
+  S.lassoLive = [];
   S.lassoTip = null;
   S.boxStart = null;
   S.boxNow = null;
   S.lassoing = false;
   S.boxing = false;
+  S.samPoints = [];
+  S.samBaseMask = null;
 }
 
 /* 滚轮缩放 */
@@ -981,15 +1209,23 @@ async function runInpaint() {
     return;
   }
   S.busy = true;
-  loading(true, S.useCv2 ? '正在修复（OpenCV）…' : '正在修复（LaMa）…');
+  // 清除点选控制点标记（已绘制的 mask 保持不变）
+  S.samPoints = [];
+  S.samBaseMask = null;
+  const method = S.useCv2 ? 'cv2' : (S.method || 'lama');
+  const label = method === 'cv2' ? '正在修复（OpenCV）…'
+    : method === 'powerpaint' ? '正在精修（LaMa + PowerPaint 混合）…'
+    : method === 'powerpaint_pure' ? '正在重构（PowerPaint 纯扩散）…'
+    : '正在修复（LaMa）…';
+  loading(true, label);
   try {
     const blob = await new Promise((res) => S.mask.toBlob(res, 'image/png'));
     const fd = new FormData();
     fd.append('mask', blob, 'mask.png');
     fd.append('expand', String(S.expand));
     fd.append('max_side', String(S.maxSide));
-    fd.append('feather', '0.8');
-    fd.append('method', S.useCv2 ? 'cv2' : 'lama');
+    fd.append('feather', '1.6');
+    fd.append('method', method);
     fd.append('tile', S.tile ? 'true' : 'false');
     fd.append('grain', String(S.grain));
 
@@ -999,6 +1235,8 @@ async function runInpaint() {
     if (S.prev && S.prev !== S.orig) S.prev.close();
     S.prev = S.img;
     S.img = await loadBitmap(`/api/session/${S.session.id}/image`);
+    // 画面已经更新，旧边缘代价图作废，避免二次选区仍按修图前的边缘吸附
+    S.edgeCost = null;
 
     if (S.autoClear) clearMask(); else render();
     S.session = j.session;
@@ -1022,11 +1260,13 @@ async function doAction(action) {
       if (S.prev && S.prev !== S.orig) S.prev.close();
       S.prev = S.img;
       S.img = await loadBitmap(`/api/session/${S.session.id}/image`);
+      S.edgeCost = null;
       clearMask();
     } else if (action === 'reset') {
       if (S.prev && S.prev !== S.orig) S.prev.close();
       S.img = await loadBitmap(`/api/session/${S.session.id}/image`);
       S.prev = null;
+      S.edgeCost = null;
       clearMask();
       $('stTime').textContent = '—';
     }
@@ -1114,6 +1354,27 @@ async function pollStatus() {
     if (j.error) $('stLeft').textContent = '模型加载失败：' + j.error;
     if (S.session) $('stLeft').textContent =
       `第 ${S.session.cursor} 步 / 共 ${S.session.steps.length - 1} 次修复`;
+
+    if (j.sam2) {
+      S.samStatus = j.sam2;
+      const sn = $('samStatusNote');
+      if (sn) {
+        sn.textContent = j.sam2.ready ? '已就绪'
+          : j.sam2.downloading ? '下载中…'
+          : j.sam2.downloaded ? '待预热'
+          : j.sam2.supported ? '未下载 ~156MB' : '不可用';
+      }
+    }
+    if (j.powerpaint) {
+      S.ppStatus = j.powerpaint;
+      const pn = $('ppStatusNote');
+      if (pn) {
+        pn.textContent = j.powerpaint.ready ? '已加载'
+          : j.powerpaint.downloading ? '下载中…'
+          : j.powerpaint.downloaded ? '已就绪'
+          : j.powerpaint.supported ? '未下载 ~2.1GB' : '不可用';
+      }
+    }
   } catch { /* 服务还没起来，忽略 */ }
 }
 
@@ -1136,6 +1397,7 @@ document.addEventListener('keydown', (e) => {
   switch (k) {
     case 'b': setMode('brush'); break;
     case 'e': setMode('eraser'); break;
+    case 's': setMode('sam'); break;
     case 'l': setMode('lasso'); break;
     case 'k': setMode('shrink'); break;
     case 'w': setMode('wand'); break;
@@ -1145,6 +1407,10 @@ document.addEventListener('keydown', (e) => {
     case 'enter': e.preventDefault(); runInpaint(); break;
     case 'escape':
       // 选区工具进行中 -> 先取消当前这一笔，不清面板
+      if (S.samPoints && S.samPoints.length) {
+        cancelSamSession();
+        break;
+      }
       if (S.lassoing || S.boxing) {
         resetSelectState();
         render();
@@ -1192,7 +1458,7 @@ function setMode(mode) {
 
   const map = {
     brush: 'btnBrush', eraser: 'btnEraser',
-    lasso: 'btnLasso', shrink: 'btnShrink', wand: 'btnWand',
+    sam: 'btnSam', lasso: 'btnLasso', shrink: 'btnShrink', wand: 'btnWand',
   };
   for (const [k, id] of Object.entries(map)) {
     const el = $(id);
@@ -1204,6 +1470,7 @@ function setMode(mode) {
   $('selFields').hidden = isBrush;
 
   // 光标形状（选区工具用十字/方格，跟画笔区分开）
+  stage.classList.toggle('tool-sam', mode === 'sam');
   stage.classList.toggle('tool-lasso', mode === 'lasso');
   stage.classList.toggle('tool-shrink', mode === 'shrink');
   stage.classList.toggle('tool-wand', mode === 'wand');
@@ -1219,6 +1486,7 @@ function updateStatusHint() {
   const HINTS = {
     brush: '涂满要去掉的东西，然后',
     eraser: '擦掉多余的涂抹，然后',
+    sam: '点一下要去掉的物体（Alt+点排除），然后',
     lasso: '沿边缘圈出要去掉的东西，然后',
     shrink: '框住要去掉的东西，然后',
     wand: '点一下要去掉的东西，然后',
@@ -1232,7 +1500,8 @@ function updateStatusHint() {
   const tip = {
     brush: '涂抹要去掉的东西',
     eraser: '擦掉多余的涂抹',
-    lasso: '沿着物体边缘拖动，回到起点闭合',
+    sam: '左键点选物体 · Alt+点排除 · Shift+点另选一个 · Esc 取消本次',
+    lasso: '沿着物体边缘拖动，自动贴边闭合',
     shrink: '随手框一块，松手自动收缩到物体',
     wand: '点一下背景（或物体），自动选中一片',
   }[S.tool] || '涂抹要去掉的东西';
@@ -1250,6 +1519,7 @@ $('btnOpen').onclick = openFileModal;
 $('btnOpenBig').onclick = openFileModal;
 $('btnBrush').onclick = () => setMode('brush');
 $('btnEraser').onclick = () => setMode('eraser');
+if ($('btnSam')) $('btnSam').onclick = () => setMode('sam');
 $('btnLasso').onclick = () => setMode('lasso');
 $('btnShrink').onclick = () => setMode('shrink');
 $('btnWand').onclick = () => setMode('wand');
@@ -1293,7 +1563,26 @@ $('rngTol').oninput = (e) => {
   S.selTolerance = +e.target.value;
   $('lblTol').textContent = S.selTolerance;
 };
-$('chkCv2').onchange = (e) => { S.useCv2 = e.target.checked; };
+if ($('chkSam')) {
+  $('chkSam').onchange = (e) => { S.useSam = e.target.checked; };
+}
+if ($('selMethod')) {
+  $('selMethod').onchange = (e) => {
+    S.method = e.target.value;
+    if (S.useCv2) {
+      S.useCv2 = false;
+      $('chkCv2').checked = false;
+    }
+    if ((S.method === 'powerpaint' || S.method === 'powerpaint_pure')
+        && S.ppStatus && S.ppStatus.supported && !S.ppStatus.downloaded && !S.ppStatus.downloading) {
+      api('/api/powerpaint/download', { method: 'POST' }).catch(() => {});
+      toast('正在后台下载 PowerPaint-V1（~2.1 GB），下载完即可使用', 'ok');
+    }
+  };
+}
+$('chkCv2').onchange = (e) => {
+  S.useCv2 = e.target.checked;
+};
 $('chkTile').onchange = (e) => { S.tile = e.target.checked; };
 $('chkAutoClear').onchange = (e) => { S.autoClear = e.target.checked; };
 
