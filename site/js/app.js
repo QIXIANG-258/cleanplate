@@ -1,10 +1,9 @@
 /* ==========================================================================
  * cleanplate.qxtime.dev — Kinetic Optical Darkroom Controller
- *   - Auto-choreographed Hero loop: click pulse -> mask bloom ->
- *     optical beam sweep -> clean plate reveal (zero developer jargon)
+ *   - Left vertical 3-stop optical vernier scale (click, drag, arrow keys)
+ *   - Always-on default auto-choreographed before/after wipe loop
  *   - Smooth 60fps damped pointer wipe + hold-to-peek original
- *   - Accordion-width 3-mode hover cards
- *   - Live 4-tool SVG selection visualizer + PS optical-sweep layer switcher
+ *   - Accordion-width 3-mode hover cards + 4-tool SVG visualizer + PS layers
  * ========================================================================== */
 (function () {
   "use strict";
@@ -15,13 +14,13 @@
     viaduct: { id: "viaduct", dotX: "48%", dotY: "61%" }
   };
 
+  var ENGINE_ORDER = ["lama", "hybrid", "pure"];
   var ENGINE_NAMES = { lama: "LaMa 极速", hybrid: "混合精修", pure: "纯扩散" };
   var ENGINE_IDX = { lama: "0", hybrid: "1", pure: "2" };
 
   var state = {
     scene: "meadow",
     engine: "lama",
-    userMaskOn: false,
     autoPlay: true,
     dragging: false,
     curWipe: 90,
@@ -30,6 +29,7 @@
   };
 
   var $ = function (id) { return document.getElementById(id); };
+  var stageShell = $("stage");
   var wipeFrame = $("wipeFrame");
   var wipeLine = $("wipeLine");
   var origImg = $("origImg");
@@ -38,9 +38,8 @@
   var aiPulseDot = $("aiPulseDot");
   var phaseText = $("phaseText");
   var holdPeekBtn = $("holdPeekBtn");
-  var maskToggleBtn = $("maskToggleBtn");
-  var autoPlayBtn = $("autoPlayBtn");
-  var engineTrack = $("engineTrack");
+  var modeScale = $("modeScale");
+  var scaleTrack = $("scaleTrack");
   var themeToggle = $("themeToggle");
 
   var prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -100,7 +99,7 @@
       if (lastAutoPhase !== "orig") {
         lastAutoPhase = "orig";
         wipeFrame.classList.remove("is-pulsing");
-        wipeFrame.setAttribute("data-mask", state.userMaskOn ? "on" : "off");
+        wipeFrame.setAttribute("data-mask", "off");
         phaseText.textContent = "原始画面";
       }
     } else if (elapsed < 2.3) {
@@ -124,7 +123,7 @@
       state.targetWipe = 10;
       if (lastAutoPhase !== "clean") {
         lastAutoPhase = "clean";
-        wipeFrame.setAttribute("data-mask", state.userMaskOn ? "on" : "off");
+        wipeFrame.setAttribute("data-mask", "off");
         phaseText.textContent = "修复完成 · " + modeName;
       }
     } else {
@@ -132,28 +131,25 @@
       state.targetWipe = 10 + 82 * back;
       if (lastAutoPhase !== "reset") {
         lastAutoPhase = "reset";
-        wipeFrame.setAttribute("data-mask", state.userMaskOn ? "on" : "off");
+        wipeFrame.setAttribute("data-mask", "off");
       }
     }
   }
 
-  function setAutoPlay(flag) {
-    state.autoPlay = !!flag;
-    autoPlayBtn.setAttribute("aria-pressed", state.autoPlay ? "true" : "false");
-    if (state.autoPlay) {
-      resetCycle();
-    } else {
-      wipeFrame.classList.remove("is-pulsing");
-      wipeFrame.setAttribute("data-mask", state.userMaskOn ? "on" : "off");
-      updateStaticPhaseText();
-    }
-  }
-
-  function updateStaticPhaseText() {
+  function pauseAuto() {
+    state.autoPlay = false;
+    wipeFrame.classList.remove("is-pulsing");
+    wipeFrame.setAttribute("data-mask", "off");
     phaseText.textContent = "修复对比 · " + (ENGINE_NAMES[state.engine] || "LaMa 极速");
   }
 
-  function renderStage(restartLoop) {
+  function resumeAuto() {
+    if (prefersReduced) return;
+    state.autoPlay = true;
+    resetCycle();
+  }
+
+  function renderStage(restartLoop, flashMode) {
     var sc = SCENES[state.scene];
     if (!sc) return;
 
@@ -163,24 +159,90 @@
     aiPulseDot.style.setProperty("--dot-x", sc.dotX);
     aiPulseDot.style.setProperty("--dot-y", sc.dotY);
 
-    document.querySelectorAll(".thumb-pick").forEach(function (btn) {
-      btn.setAttribute("aria-pressed", btn.dataset.scene === state.scene ? "true" : "false");
-    });
     document.querySelectorAll(".noun-word").forEach(function (word) {
       word.classList.toggle("is-active", word.dataset.nounScene === state.scene);
     });
-    document.querySelectorAll(".seg-opt").forEach(function (btn) {
-      btn.setAttribute("aria-pressed", btn.dataset.engine === state.engine ? "true" : "false");
-    });
-    engineTrack.setAttribute("data-idx", ENGINE_IDX[state.engine] || "0");
 
-    updateStaticPhaseText();
-    if (restartLoop && state.autoPlay) {
-      resetCycle();
+    modeScale.setAttribute("data-idx", ENGINE_IDX[state.engine] || "0");
+    document.querySelectorAll(".scale-stop").forEach(function (btn) {
+      btn.setAttribute("aria-checked", btn.dataset.engine === state.engine ? "true" : "false");
+    });
+
+    if (flashMode && stageShell) {
+      stageShell.classList.remove("is-shifting");
+      void stageShell.offsetWidth;
+      stageShell.classList.add("is-shifting");
+    }
+
+    if (restartLoop) {
+      resumeAuto();
+    } else if (!state.autoPlay) {
+      phaseText.textContent = "修复对比 · " + (ENGINE_NAMES[state.engine] || "LaMa 极速");
     }
   }
 
-  /* ── Interactive Drag + Keyboard Wipe + Hold-to-Peek ── */
+  function selectEngineByIndex(idx) {
+    var clamped = Math.max(0, Math.min(2, idx));
+    var next = ENGINE_ORDER[clamped];
+    if (next === state.engine) return;
+    state.engine = next;
+    renderStage(false, true);
+  }
+
+  /* ── Left Vertical Optical Scale: Click, Vertical/Horizontal Drag, & Arrow Keys ── */
+  document.querySelectorAll(".scale-stop").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var idx = parseInt(btn.dataset.idx, 10);
+      selectEngineByIndex(idx);
+    });
+    btn.addEventListener("keydown", function (ev) {
+      var cur = ENGINE_ORDER.indexOf(state.engine);
+      if (ev.key === "ArrowDown" || ev.key === "ArrowRight") {
+        ev.preventDefault();
+        var n1 = (cur + 1) % 3;
+        selectEngineByIndex(n1);
+        var b1 = modeScale.querySelector('.scale-stop[data-idx="' + n1 + '"]');
+        if (b1) b1.focus();
+      } else if (ev.key === "ArrowUp" || ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        var n2 = (cur + 2) % 3;
+        selectEngineByIndex(n2);
+        var b2 = modeScale.querySelector('.scale-stop[data-idx="' + n2 + '"]');
+        if (b2) b2.focus();
+      }
+    });
+  });
+
+  if (scaleTrack) {
+    var scaleDragging = false;
+    function pickFromScalePointer(ev) {
+      var rect = scaleTrack.getBoundingClientRect();
+      var isHorizontal = rect.width > rect.height;
+      var ratio = isHorizontal
+        ? (ev.clientX - rect.left) / Math.max(1, rect.width)
+        : (ev.clientY - rect.top) / Math.max(1, rect.height);
+      var idx = ratio < 0.33 ? 0 : (ratio < 0.67 ? 1 : 2);
+      selectEngineByIndex(idx);
+    }
+    scaleTrack.addEventListener("pointerdown", function (ev) {
+      scaleDragging = true;
+      scaleTrack.setPointerCapture(ev.pointerId);
+      pickFromScalePointer(ev);
+    });
+    scaleTrack.addEventListener("pointermove", function (ev) {
+      if (!scaleDragging) return;
+      pickFromScalePointer(ev);
+    });
+    function endScaleDrag(ev) {
+      if (!scaleDragging) return;
+      scaleDragging = false;
+      try { scaleTrack.releasePointerCapture(ev.pointerId); } catch (_) {}
+    }
+    scaleTrack.addEventListener("pointerup", endScaleDrag);
+    scaleTrack.addEventListener("pointercancel", endScaleDrag);
+  }
+
+  /* ── Interactive Photo Drag + Keyboard Wipe + Hold-to-Peek ── */
   function updateTargetFromX(clientX) {
     var rect = wipeFrame.getBoundingClientRect();
     if (rect.width <= 0) return;
@@ -190,7 +252,7 @@
 
   wipeFrame.addEventListener("pointerdown", function (ev) {
     if (ev.target && ev.target.closest && ev.target.closest("button")) return;
-    if (state.autoPlay) setAutoPlay(false);
+    if (state.autoPlay) pauseAuto();
     state.dragging = true;
     wipeFrame.classList.add("is-dragging");
     wipeFrame.setPointerCapture(ev.pointerId);
@@ -214,7 +276,7 @@
   wipeLine.addEventListener("keydown", function (ev) {
     if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
       ev.preventDefault();
-      if (state.autoPlay) setAutoPlay(false);
+      if (state.autoPlay) pauseAuto();
       var step = ev.shiftKey ? 10 : 4;
       state.targetWipe = Math.max(2, Math.min(98, state.targetWipe + (ev.key === "ArrowRight" ? step : -step)));
     }
@@ -234,36 +296,12 @@
   holdPeekBtn.addEventListener("pointerleave", endPeek);
   holdPeekBtn.addEventListener("pointercancel", endPeek);
 
-  /* Scene / Noun / Engine / Dock Toggles */
-  document.querySelectorAll(".thumb-pick").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      state.scene = btn.dataset.scene;
-      renderStage(true);
-    });
-  });
-
+  /* H1 Noun Scene Switch */
   document.querySelectorAll(".noun-word").forEach(function (word) {
     word.addEventListener("click", function () {
       state.scene = word.dataset.nounScene;
-      renderStage(true);
+      renderStage(true, false);
     });
-  });
-
-  document.querySelectorAll(".seg-opt").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      state.engine = btn.dataset.engine;
-      renderStage(false);
-    });
-  });
-
-  maskToggleBtn.addEventListener("click", function () {
-    state.userMaskOn = !state.userMaskOn;
-    maskToggleBtn.setAttribute("aria-pressed", state.userMaskOn ? "true" : "false");
-    wipeFrame.setAttribute("data-mask", state.userMaskOn ? "on" : "off");
-  });
-
-  autoPlayBtn.addEventListener("click", function () {
-    setAutoPlay(!state.autoPlay);
   });
 
   /* ── Accordion Hover / Focus Cards ── */
@@ -284,9 +322,8 @@
       ev.stopPropagation();
       state.scene = btn.getAttribute("data-jump-scene");
       state.engine = btn.getAttribute("data-jump-engine");
-      renderStage(true);
-      var st = $("stage");
-      if (st) st.scrollIntoView({ behavior: "smooth", block: "center" });
+      renderStage(true, true);
+      if (stageShell) stageShell.scrollIntoView({ behavior: "smooth", block: "center" });
     });
   });
 
@@ -378,7 +415,6 @@
   /* ── Boot ── */
   syncThemeBtn();
   setWipeImmediate(prefersReduced ? 46 : 90);
-  autoPlayBtn.setAttribute("aria-pressed", state.autoPlay ? "true" : "false");
-  renderStage(true);
+  renderStage(true, false);
   startRenderLoop();
 })();

@@ -18,8 +18,8 @@
   <meta property="og:image" content="https://cleanplate.qxtime.dev/og-cover.png">
   <meta name="twitter:card" content="summary_large_image">
   <script src="js/init.js?v=bff6dc5ddf"></script>
-  <link rel="stylesheet" href="css/style.css?v=3843ef72cb">
-  <script defer src="js/app.js?v=7a38b8a00a"></script>
+  <link rel="stylesheet" href="css/style.css?v=e1823619df">
+  <script defer src="js/app.js?v=0cc356b4d2"></script>
 </head>
 <body>
   <a class="skip-link" href="#stage">跳到效果演示</a>
@@ -48,9 +48,9 @@
   </header>
 
   <main id="top">
-    <!-- SECTION 1: Hero — Pure Before/After Visual Showcase ONLY -->
+    <!-- SECTION 1: Hero — Left Vertical 3-Mode Optical Scale + Full Clean Photo Stage -->
     <section class="hero">
-      <div class="wrap">
+      <div class="wrap wrap--hero">
         <div class="hero__bar">
           <h1 class="hero__title">
             抹去<span class="hero-word-group"><button class="noun-word is-active" type="button" data-noun-scene="meadow">立牌</button><span class="word-sep" aria-hidden="true">/</span><button class="noun-word" type="button" data-noun-scene="lane">电杆</button><span class="word-sep" aria-hidden="true">/</span><button class="noun-word" type="button" data-noun-scene="viaduct">车辆</button></span>，<span class="zero-phrase">选区外 <span class="zero-bit">0 bit</span> 改动</span>
@@ -58,54 +58,64 @@
           <span class="hero__hint">左右拖动查看前后效果</span>
         </div>
 
-        <div id="stage" class="stage-shell">
-          <div id="wipeFrame" class="stage-view" data-mask="off">
-            <img id="afterImg" class="stage-img stage-img--after" src="assets/demos/meadow_lama.webp" alt="CleanPlate 修复后成品" width="1280" height="631">
-            <div class="stage-orig-clip">
-              <img id="origImg" class="stage-img" src="assets/demos/meadow_orig.webp" alt="未修复原始照片" width="1280" height="631">
-              <img id="maskImg" class="stage-mask" src="assets/demos/meadow_mask.png" alt="智能识别选区轮廓" width="1280" height="631">
+        <div class="hero-stage-grid">
+          <!-- Left Vertical Optical Dial (3 Inpainting Modes) -->
+          <div id="modeScale" class="mode-scale" data-idx="0" role="radiogroup" aria-label="选择修复模式">
+            <div class="scale-stops">
+              <button class="scale-stop" type="button" role="radio" data-engine="lama" data-idx="0" aria-checked="true">
+                <span class="scale-stop__num">01</span>
+                <span class="scale-stop__name">LaMa 极速</span>
+              </button>
+              <button class="scale-stop" type="button" role="radio" data-engine="hybrid" data-idx="1" aria-checked="false">
+                <span class="scale-stop__num">02</span>
+                <span class="scale-stop__name">混合精修</span>
+              </button>
+              <button class="scale-stop" type="button" role="radio" data-engine="pure" data-idx="2" aria-checked="false">
+                <span class="scale-stop__num">03</span>
+                <span class="scale-stop__name">纯扩散</span>
+              </button>
             </div>
 
-            <div id="aiPulseDot" class="ai-pulse-dot" aria-hidden="true"></div>
-
-            <div class="stage-top-hud">
-              <div id="phaseBadge" class="hud-badge hud-badge--amber">
-                <span class="live-led" aria-hidden="true"></span>
-                <span id="phaseText">修复完成 · LaMa 极速</span>
+            <div id="scaleTrack" class="scale-track" aria-hidden="true">
+              <div class="scale-ticks">
+                <span class="tick tick--major" data-tick="0"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick tick--major" data-tick="1"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick tick--major" data-tick="2"></span>
               </div>
-              <button id="holdPeekBtn" class="hold-peek-btn" type="button" aria-label="按住查看原片">按住看原片</button>
-            </div>
-
-            <div id="wipeLine" class="scan-beam" role="slider" tabindex="0" aria-label="拖动对比原片与修复成品" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
-              <div class="scan-knob" aria-hidden="true">◀▶</div>
+              <div class="scale-needle"></div>
             </div>
           </div>
 
-          <div class="stage-dock">
-            <div class="thumb-strip" role="group" aria-label="示例样片">
-              <button class="thumb-pick" type="button" data-scene="meadow" aria-pressed="true">
-                <img src="assets/demos/meadow_orig.webp" alt="花海立牌" width="44" height="30">
-                <span>花海立牌</span>
-              </button>
-              <button class="thumb-pick" type="button" data-scene="lane" aria-pressed="false">
-                <img src="assets/demos/lane_orig.webp" alt="林荫电杆" width="44" height="30">
-                <span>林荫电杆</span>
-              </button>
-              <button class="thumb-pick" type="button" data-scene="viaduct" aria-pressed="false">
-                <img src="assets/demos/viaduct_orig.webp" alt="高架车辆" width="44" height="30">
-                <span>高架车辆</span>
-              </button>
-            </div>
-
-            <div class="dock-right">
-              <div id="engineTrack" class="seg-track" data-idx="0" role="group" aria-label="修复模式">
-                <div class="seg-thumb" aria-hidden="true"></div>
-                <button class="seg-opt" type="button" data-engine="lama" data-idx="0" aria-pressed="true">LaMa 极速</button>
-                <button class="seg-opt" type="button" data-engine="hybrid" data-idx="1" aria-pressed="false">混合精修</button>
-                <button class="seg-opt" type="button" data-engine="pure" data-idx="2" aria-pressed="false">纯扩散</button>
+          <!-- Pure Before/After Optical Photo Stage (zero bottom dock) -->
+          <div id="stage" class="stage-shell">
+            <div id="wipeFrame" class="stage-view" data-mask="off">
+              <img id="afterImg" class="stage-img stage-img--after" src="assets/demos/meadow_lama.webp" alt="CleanPlate 修复后成品" width="1280" height="631">
+              <div class="stage-orig-clip">
+                <img id="origImg" class="stage-img" src="assets/demos/meadow_orig.webp" alt="未修复原始照片" width="1280" height="631">
+                <img id="maskImg" class="stage-mask" src="assets/demos/meadow_mask.png" alt="智能识别选区轮廓" width="1280" height="631">
               </div>
-              <button id="maskToggleBtn" class="dock-toggle" type="button" aria-pressed="false">选区</button>
-              <button id="autoPlayBtn" class="dock-toggle" type="button" aria-pressed="true">自动</button>
+
+              <div id="aiPulseDot" class="ai-pulse-dot" aria-hidden="true"></div>
+
+              <div class="stage-top-hud">
+                <div id="phaseBadge" class="hud-badge hud-badge--amber">
+                  <span class="live-led" aria-hidden="true"></span>
+                  <span id="phaseText">修复完成 · LaMa 极速</span>
+                </div>
+                <button id="holdPeekBtn" class="hold-peek-btn" type="button" aria-label="按住查看原片">按住看原片</button>
+              </div>
+
+              <div id="wipeLine" class="scan-beam" role="slider" tabindex="0" aria-label="拖动对比原片与修复成品" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+                <div class="scan-knob" aria-hidden="true">◀▶</div>
+              </div>
             </div>
           </div>
         </div>
