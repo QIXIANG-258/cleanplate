@@ -517,7 +517,7 @@ a {
   display: inline-flex;
   align-items: baseline;
   gap: 0.2em;
-  margin: 0 0.16em 0 0.18em;
+  margin: 0 0 0 0.18em;
 }
 
 .word-sep {
@@ -537,6 +537,10 @@ a {
   font: inherit;
   cursor: pointer;
   transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.hero-word-group > .noun-word:last-child {
+  padding-right: 0.04em;
 }
 
 .noun-word:hover {
@@ -1732,18 +1736,26 @@ section[id] {
 
 .ps-viewport {
   position: relative;
-  background: #060608;
+  background: #0D0D10;
   padding: 18px;
   border-right: 1px solid var(--border);
+}
+
+[data-theme="light"] .ps-viewport {
+  background: #ECE9E2;
 }
 
 .ps-photo-box {
   position: relative;
   width: 100%;
-  aspect-ratio: 3 / 2;
+  aspect-ratio: 16 / 10;
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="light"] .ps-photo-box {
+  border-color: rgba(24, 24, 27, 0.12);
 }
 
 .ps-photo-box img {
@@ -1934,13 +1946,14 @@ section[id] {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 13px 15px;
+  padding: 13px 14px;
   border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--surface);
   font-size: 13.5px;
   font-weight: 600;
   color: var(--text);
+  text-wrap: pretty;
 }
 
 .ps-spec-badge {
