@@ -942,23 +942,38 @@ section[id] {
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-  border-radius: 22px;
-  border: 1px solid var(--border-hi);
-  overflow: hidden;
+  border-radius: 20px;
   cursor: pointer;
   background: #08080A;
-  transition: flex-grow 0.78s var(--ease-accordion), border-color 0.35s ease, box-shadow 0.4s ease;
+  transition: flex-grow 0.78s var(--ease-accordion), box-shadow 0.4s ease;
+}
+
+/* Top-layer unclipped 2px border: uniform thickness across straight edges & rounded corners at every DPI */
+.acc-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  border-radius: inherit;
+  border: 2px solid var(--border-hi);
+  pointer-events: none;
+  transition: border-color 0.35s ease;
 }
 
 .acc-card.is-expanded {
   flex: 2.55 1 0;
-  border-color: var(--amber);
   box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.7);
+}
+
+.acc-card.is-expanded::after {
+  border-color: var(--amber);
 }
 
 .acc-media {
   position: absolute;
-  inset: 0;
+  inset: 1px;
+  border-radius: 19px;
+  overflow: hidden;
 }
 
 .acc-media img {
@@ -1018,8 +1033,9 @@ section[id] {
 
 .acc-scrim {
   position: absolute;
-  inset: 0;
+  inset: 1px;
   z-index: 4;
+  border-radius: 19px;
   background: linear-gradient(180deg, rgba(9, 9, 11, 0.35) 0%, rgba(9, 9, 11, 0.05) 45%, rgba(9, 9, 11, 0.88) 100%);
   pointer-events: none;
 }
@@ -1064,6 +1080,12 @@ section[id] {
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
+  overflow: hidden;
+}
+
+.acc-foot > div {
+  min-width: 0;
+  overflow: hidden;
 }
 
 .acc-name {
@@ -1103,6 +1125,13 @@ section[id] {
   opacity: 0;
   transform: translateY(6px);
   transition: opacity 0.25s ease, transform 0.25s var(--ease-expo), background 0.16s;
+}
+
+.acc-card:not(.is-expanded) .acc-try {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
 }
 
 .acc-card.is-expanded .acc-try {
@@ -1290,7 +1319,7 @@ section[id] {
 
 /* ── SECTION 4: Hands-Free 6-Beat Optical Motion Reel (Trace -> Type -> Click -> R2L Scan) ── */
 .tx-cinema {
-  border-radius: 22px;
+  border-radius: 20px;
   border: 1px solid var(--border-hi);
   background: #050507;
   overflow: hidden;
@@ -1642,7 +1671,7 @@ section[id] {
 
 /* ── SECTION 5: Photoshop 2026 Live Layer Simulator (Cohesive Darkroom + subtle PS brand badge) ── */
 .ps-window {
-  border-radius: 22px;
+  border-radius: 20px;
   border: 1px solid var(--border-hi);
   background: var(--surface);
   overflow: hidden;
