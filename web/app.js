@@ -19,6 +19,11 @@ const S = {
   maxSide: 2560,
   grain: 0,          // 默认关。实测补全区主要问题不在颗粒层（见 config.py 注释）
   method: 'lama',    // lama | powerpaint | powerpaint_pure
+  prompt: '',        // 可选英文提示词（空=去杂物，非空=PowerPaint P_obj/P_shape 局部替换）
+  shapeGuided: false,
+  multiVariant: false,
+  seedSeq: 42,
+  candidates: null,  // { batchId, variants:[{index,label,elapsed,url,thumb_url,bmp}], activeIdx, baseImg }
   useCv2: false,
   tile: true,
   autoClear: true,
@@ -161,8 +166,8 @@ function render() {
     vctx.drawImage(S.img, x, y, w, h);
   }
 
-  // mask 叠加（琥珀色半透明）
-  if (S.mask && !S.compare && !S.peekOrig) {
+  // mask 叠加（琥珀色半透明；预览 3 方案候选时隐藏 mask 方便直接看成品）
+  if (S.mask && !S.compare && !S.peekOrig && !S.candidates) {
     vctx.save();
     vctx.imageSmoothingEnabled = true;
     vctx.drawImage(S.mask, x, y, w, h);
@@ -388,6 +393,7 @@ function capturePointer(el, pointerId) {
 }
 
 stage.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('#candidateBar, #empty')) return;
   if (!S.img || S.busy) return;
 
   const l = localXY(e);
@@ -409,6 +415,9 @@ stage.addEventListener('pointerdown', (e) => {
     render();
     return;
   }
+
+  // 正在预览 3 方案候选时允许缩放/平移/分屏对比，但不误画选区
+  if (S.candidates) return;
 
   /* ---- 智能选区工具 ---- */
   if (S.tool === 'sam') {
@@ -453,6 +462,10 @@ stage.addEventListener('pointerdown', (e) => {
 });
 
 stage.addEventListener('pointermove', (e) => {
+  if (!S.panning && !S.painting && !S.lassoing && !S.boxing && e.target.closest('#candidateBar')) {
+    if (S.cursor.inside) { S.cursor.inside = false; render(); }
+    return;
+  }
   const l = localXY(e);
   S.cursor = { x: l.x, y: l.y, inside: true };
 
@@ -1314,6 +1327,7 @@ async function uploadFile(file) {
 }
 
 async function adoptSession(s) {
+  clearCandidatePreview(false);
   S.session = s;
   if (S.orig) S.orig.close();
   if (S.prev && S.prev !== S.orig) S.prev.close();
@@ -1339,24 +1353,192 @@ async function adoptSession(s) {
   $('stage').classList.add('ready');
 }
 
-/* ---------------------------------------------------------- 修复 */
+/* ---------------------------------------------------------- 修复 & 3 方案候选 */
 
-async function runInpaint() {
+function syncRunLabels() {
+  const txt = S.multiVariant ? '生成 3 方案' : (S.prompt.trim() ? '生成替换' : '修复');
+  const l1 = $('btnRunLabel');
+  if (l1) l1.textContent = txt;
+  const l2 = $('btnPsRun') ? $('btnPsRun').querySelector('.go-label') : null;
+  if (l2) l2.textContent = S.multiVariant ? '生成 3 方案' : (S.prompt.trim() ? '执行文本修改' : '执行修复');
+  if ($('btnMultiQuick')) $('btnMultiQuick').classList.toggle('on', S.multiVariant);
+  if ($('chkMultiVariant')) $('chkMultiVariant').checked = S.multiVariant;
+}
+
+function clearCandidatePreview(restoreBase = true) {
+  const c = S.candidates;
+  if (!c) return;
+  if (restoreBase && c.baseImg) {
+    S.img = c.baseImg;
+  }
+  if (Array.isArray(c.variants)) {
+    c.variants.forEach((v) => {
+      if (v.bmp && v.bmp !== S.img && v.bmp !== S.prev && v.bmp !== S.orig) {
+        try { v.bmp.close(); } catch { /* ignore */ }
+      }
+    });
+  }
+  S.candidates = null;
+  if ($('candidateBar')) $('candidateBar').hidden = true;
+  if ($('candList')) $('candList').textContent = '';
+  render();
+}
+
+function selectCandidate(idx) {
+  const c = S.candidates;
+  if (!c || !c.variants[idx]) return;
+  c.activeIdx = idx;
+  const chosen = c.variants[idx];
+  if (chosen.bmp) {
+    S.img = chosen.bmp;
+  }
+  document.querySelectorAll('#candList .cand-card').forEach((card, i) => {
+    card.classList.toggle('active', i === idx);
+    card.setAttribute('aria-checked', i === idx ? 'true' : 'false');
+  });
+  $('stTime').textContent = `${chosen.label} · ${chosen.elapsed}s`;
+  render();
+}
+
+async function commitActiveCandidate() {
+  const c = S.candidates;
+  if (!c || !S.session || S.busy) return false;
+  S.busy = true;
+  loading(true, '正在采用选中方案…');
+  try {
+    const idx = c.activeIdx;
+    const j = await api(`/api/session/${S.session.id}/candidate/${encodeURIComponent(c.batchId)}/commit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ index: idx }),
+    });
+    const prevBase = c.baseImg;
+    const winningBmp = c.variants[idx] && c.variants[idx].bmp;
+    if (S.prev && S.prev !== S.orig && S.prev !== prevBase) S.prev.close();
+    S.prev = prevBase;
+    S.img = winningBmp || await loadBitmap(`/api/session/${S.session.id}/image`);
+    // 清理未选中的临时位图
+    c.variants.forEach((v, i) => {
+      if (i !== idx && v.bmp && v.bmp !== S.img) {
+        try { v.bmp.close(); } catch { /* ignore */ }
+      }
+    });
+    S.candidates = null;
+    if ($('candidateBar')) $('candidateBar').hidden = true;
+    if ($('candList')) $('candList').textContent = '';
+    S.edgeCost = null;
+    if (S.autoClear) clearMask();
+    S.session = j.session;
+    syncButtons();
+    render();
+    toast(`已采用方案 ${idx + 1}`, 'ok');
+    return true;
+  } catch (e) {
+    toast(e.message, 'err');
+    return false;
+  } finally {
+    S.busy = false;
+    loading(false);
+  }
+}
+
+async function discardCandidates() {
+  const c = S.candidates;
+  if (!c) return;
+  const bid = c.batchId;
+  clearCandidatePreview(true);
+  if (S.session) {
+    api(`/api/session/${S.session.id}/candidate/${encodeURIComponent(bid)}/discard`, { method: 'POST' }).catch(() => {});
+  }
+  toast('已放弃候选方案，保留当前选区');
+}
+
+function renderCandidateBar() {
+  const c = S.candidates;
+  const bar = $('candidateBar');
+  const list = $('candList');
+  if (!c || !bar || !list) return;
+  list.textContent = '';
+  c.variants.forEach((v, i) => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'cand-card' + (i === c.activeIdx ? ' active' : '');
+    card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', i === c.activeIdx ? 'true' : 'false');
+    card.title = `按 ${i + 1} 键预览 ${v.label}`;
+
+    const tw = document.createElement('div');
+    tw.className = 'cand-thumb-wrap';
+    const img = document.createElement('img');
+    img.src = `${v.thumb_url}&_t=${Date.now()}`;
+    img.alt = v.label;
+    const badge = document.createElement('span');
+    badge.className = 'cand-idx';
+    badge.textContent = String(i + 1);
+    tw.append(img, badge);
+
+    const meta = document.createElement('div');
+    meta.className = 'cand-meta';
+    const lbl = document.createElement('span');
+    lbl.textContent = v.label;
+    const tm = document.createElement('span');
+    tm.className = 'cm-t';
+    tm.textContent = `${v.elapsed}s`;
+    meta.append(lbl, tm);
+
+    card.append(tw, meta);
+    card.onclick = () => selectCandidate(i);
+    list.appendChild(card);
+  });
+  bar.hidden = false;
+}
+
+async function runInpaint(rerollSeed = false) {
   if (!S.session || S.busy) return;
-  if (!hasMaskPaint()) {
-    toast('先用画笔把要去掉的东西涂满', 'err');
+  // 若当前正在挑 3 方案且按 Enter 触发非重抽，则直接采用当前选中的方案
+  if (S.candidates && !rerollSeed) {
+    await commitActiveCandidate();
     return;
   }
+  if (!hasMaskPaint()) {
+    toast('先用画笔或智能选区圈出目标区域', 'err');
+    return;
+  }
+  const prevCand = S.candidates;
+  if (prevCand) {
+    clearCandidatePreview(true);
+  }
   S.busy = true;
-  // 清除点选控制点标记（已绘制的 mask 保持不变）
   S.samPoints = [];
   S.samBaseMask = null;
-  const method = S.useCv2 ? 'cv2' : (S.method || 'lama');
-  const label = method === 'cv2' ? '正在修复（OpenCV）…'
-    : method === 'powerpaint' ? '正在精修（LaMa + PowerPaint 混合）…'
-    : method === 'powerpaint_pure' ? '正在重构（PowerPaint 纯扩散）…'
-    : '正在修复（LaMa）…';
+
+  const promptText = String(S.prompt || '').trim();
+  const isMulti = !!S.multiVariant;
+  let method = S.useCv2 ? 'cv2' : (S.method || 'lama');
+  if ((promptText || isMulti) && method === 'cv2') method = 'powerpaint';
+
+  // 若需要 PowerPaint 但尚未下载，给出清晰引导并自动触发下载
+  const needsPP = isMulti || !!promptText || method === 'powerpaint' || method === 'powerpaint_pure';
+  if (needsPP && S.ppStatus && S.ppStatus.supported && !S.ppStatus.downloaded && !S.ppStatus.downloading) {
+    api('/api/powerpaint/download', { method: 'POST' }).catch(() => {});
+  }
+
+  const label = isMulti
+    ? (promptText ? '正在生成 3 套文本修改方案…' : '正在生成 3 套候选方案…')
+    : promptText
+      ? '正在执行文本修改（PowerPaint）…'
+      : method === 'cv2' ? '正在修复（OpenCV）…'
+      : method === 'powerpaint' ? '正在精修（LaMa + PowerPaint 混合）…'
+      : method === 'powerpaint_pure' ? '正在重构（PowerPaint 纯扩散）…'
+      : '正在修复（LaMa）…';
   loading(true, label);
+
+  if (rerollSeed) {
+    S.seedSeq = Math.floor(Math.random() * 900000) + 100;
+  } else if (promptText) {
+    S.seedSeq = (S.seedSeq || 42);
+  }
+
   try {
     const blob = await new Promise((res) => S.mask.toBlob(res, 'image/png'));
     const fd = new FormData();
@@ -1367,21 +1549,40 @@ async function runInpaint() {
     fd.append('method', method);
     fd.append('tile', S.tile ? 'true' : 'false');
     fd.append('grain', String(S.grain));
+    fd.append('prompt', promptText);
+    fd.append('shape_guided', S.shapeGuided ? 'true' : 'false');
+    fd.append('seed', String(S.seedSeq));
+    fd.append('num_variants', isMulti ? '3' : '1');
 
     const j = await api(`/api/session/${S.session.id}/inpaint`, { method: 'POST', body: fd });
 
-    // 旧图留作对比
-    if (S.prev && S.prev !== S.orig) S.prev.close();
-    S.prev = S.img;
-    S.img = await loadBitmap(`/api/session/${S.session.id}/image`);
-    // 画面已经更新，旧边缘代价图作废，避免二次选区仍按修图前的边缘吸附
-    S.edgeCost = null;
+    if (j.mode === 'candidates' && Array.isArray(j.variants) && j.variants.length) {
+      const baseImg = S.img;
+      const bmps = await Promise.all(j.variants.map((v) => loadBitmap(v.url)));
+      const variants = j.variants.map((v, i) => ({ ...v, bmp: bmps[i] }));
+      S.candidates = {
+        batchId: j.batch_id,
+        variants,
+        activeIdx: 0,
+        baseImg,
+      };
+      if (S.prev && S.prev !== S.orig && S.prev !== baseImg) S.prev.close();
+      S.prev = baseImg;
+      renderCandidateBar();
+      selectCandidate(0);
+      toast(`已生成 ${variants.length} 套方案：按 1/2/3 切换，Enter 采用，Esc 放弃`, 'ok');
+    } else {
+      if (S.prev && S.prev !== S.orig) S.prev.close();
+      S.prev = S.img;
+      S.img = await loadBitmap(`/api/session/${S.session.id}/image`);
+      S.edgeCost = null;
 
-    if (S.autoClear) clearMask(); else render();
-    S.session = j.session;
-    $('stTime').textContent = `${j.elapsed} s`;
-    syncButtons();
-    render();
+      if (S.autoClear) clearMask(); else render();
+      S.session = j.session;
+      $('stTime').textContent = `${j.elapsed} s`;
+      syncButtons();
+      render();
+    }
   } catch (e) {
     toast(e.message, 'err');
   } finally {
@@ -1392,6 +1593,7 @@ async function runInpaint() {
 
 async function doAction(action) {
   if (!S.session || S.busy) return;
+  if (S.candidates) clearCandidatePreview(true);
   S.busy = true;
   try {
     const j = await api(`/api/session/${S.session.id}/${action}`, { method: 'POST' });
@@ -1549,12 +1751,25 @@ document.addEventListener('keydown', (e) => {
     case '[': setBrushSize(S.brush.size * 0.82); break;
     case ']': setBrushSize(S.brush.size * 1.22); break;
     case '0': fitToWindow(); break;
-    case '1': if (S.psJob) zoomTo100(); break;
+    case '1':
+      if (S.candidates) { selectCandidate(0); break; }
+      if (S.psJob) zoomTo100();
+      break;
+    case '2':
+      if (S.candidates) { selectCandidate(1); break; }
+      break;
+    case '3':
+      if (S.candidates) { selectCandidate(2); break; }
+      break;
     case '\\':
       if (S.psJob && !S.peekOrig) { setPeekOrig(true); }
       break;
-    case 'enter': e.preventDefault(); runInpaint(); break;
+    case 'enter': e.preventDefault(); runInpaint(false); break;
     case 'escape':
+      if (S.candidates) {
+        discardCandidates();
+        break;
+      }
       // 选区工具进行中 -> 先取消当前这一笔，不清面板
       if (S.samPoints && S.samPoints.length) {
         cancelSamSession();
@@ -1679,7 +1894,62 @@ $('btnClear').onclick = () => { clearMask(); toast('已清空涂抹'); };
 $('btnUndo').onclick = () => doAction('undo');
 $('btnRedo').onclick = () => doAction('redo');
 $('btnReset').onclick = () => doAction('reset');
-$('btnRun').onclick = runInpaint;
+$('btnRun').onclick = () => runInpaint(false);
+if ($('btnMultiQuick')) {
+  $('btnMultiQuick').onclick = () => {
+    S.multiVariant = !S.multiVariant;
+    syncRunLabels();
+  };
+}
+if ($('btnCandCommit')) $('btnCandCommit').onclick = () => commitActiveCandidate();
+if ($('btnCandReroll')) $('btnCandReroll').onclick = () => runInpaint(true);
+if ($('btnCandDiscard')) $('btnCandDiscard').onclick = () => discardCandidates();
+
+if ($('inpPrompt')) {
+  const syncPromptUI = () => {
+    const val = $('inpPrompt').value.trim();
+    S.prompt = val;
+    if ($('btnClearPrompt')) $('btnClearPrompt').hidden = !val;
+    document.querySelectorAll('#promptChips .pchip').forEach((c) => {
+      c.classList.toggle('active', val && c.dataset.en === val);
+    });
+    if (val && S.method === 'lama') {
+      S.method = 'powerpaint';
+      if ($('selMethod')) $('selMethod').value = 'powerpaint';
+      syncPsEngineCards();
+    }
+    syncRunLabels();
+  };
+  $('inpPrompt').addEventListener('input', syncPromptUI);
+  $('inpPrompt').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('inpPrompt').blur();
+      runInpaint(false);
+    }
+  });
+  if ($('btnClearPrompt')) {
+    $('btnClearPrompt').onclick = () => {
+      $('inpPrompt').value = '';
+      syncPromptUI();
+    };
+  }
+  document.querySelectorAll('#promptChips .pchip').forEach((chip) => {
+    chip.onclick = () => {
+      $('inpPrompt').value = chip.dataset.en || '';
+      syncPromptUI();
+    };
+  });
+}
+if ($('chkShapeGuided')) {
+  $('chkShapeGuided').onchange = (e) => { S.shapeGuided = e.target.checked; };
+}
+if ($('chkMultiVariant')) {
+  $('chkMultiVariant').onchange = (e) => {
+    S.multiVariant = e.target.checked;
+    syncRunLabels();
+  };
+}
 $('btnSave').onclick = () => { $('popSave').hidden = !$('popSave').hidden; };
 $('btnSaveConfirm').onclick = doSave;
 
@@ -1814,6 +2084,10 @@ function syncPsOutputMode() {
 
 async function psApply() {
   if (!S.psJob || S.busy) return;
+  if (S.candidates) {
+    const ok = await commitActiveCandidate();
+    if (!ok) return;
+  }
   if (S.session && S.session.cursor === 0 && hasMaskPaint()) {
     toast('当前选区还没执行修复，请先按 Enter 修复后再应用回 Photoshop', 'err');
     return;
@@ -1936,9 +2210,10 @@ function dockPsInspector() {
   });
 
   // 底部停靠按钮
-  $('btnPsRun').onclick = runInpaint;
+  $('btnPsRun').onclick = () => runInpaint(false);
   $('btnPsCancelDock').onclick = psCancel;
   $('btnPsApplyDock').onclick = psApply;
+  syncRunLabels();
 }
 
 async function initPsJob(jobId) {

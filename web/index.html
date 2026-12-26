@@ -152,6 +152,18 @@
   <div class="compare-handle" id="compareHandle" hidden><span></span></div>
   <div class="cmp-badge cmp-before" id="cmpBefore" hidden>原图</div>
   <div class="cmp-badge cmp-after" id="cmpAfter" hidden>修复后</div>
+
+  <!-- 3 方案候选切换条（不污染撤销栈，采用后才正式落盘） -->
+  <div class="cand-bar" id="candidateBar" hidden>
+    <div class="cand-list" id="candList" role="radiogroup" aria-label="候选方案"></div>
+    <div class="cand-actions">
+      <button type="button" class="btn-go cand-commit" id="btnCandCommit" title="采用当前预览方案 (Enter)">
+        <span>采用方案</span><kbd>Enter</kbd>
+      </button>
+      <button type="button" class="btn-ghost cand-btn" id="btnCandReroll" title="换一组随机种子重新生成 3 方案">换一批</button>
+      <button type="button" class="btn-ghost cand-btn" id="btnCandDiscard" title="放弃候选方案回到原画面 (Esc)">放弃</button>
+    </div>
+  </div>
 </main>
 
 <!-- ───────────────────────── PS 滤镜右侧停靠检视面板（Nik / Imagenomic 风格） ───────────────────────── -->
@@ -217,8 +229,9 @@
   <button class="btn-ghost" id="btnCompare" title="按住对比原图 / 点击固定">对比</button>
   <span class="ab-sep"></span>
   <span class="hint" id="actionHint">涂满要去掉的东西，然后</span>
+  <button class="btn-ghost btn-multi-quick" id="btnMultiQuick" type="button" title="开启后每次修复生成 3 套候选方案，用 1/2/3 键即时对比挑选">3 方案</button>
   <button class="btn-go" id="btnRun">
-    <span class="go-label">修复</span>
+    <span class="go-label" id="btnRunLabel">修复</span>
     <kbd>Enter</kbd>
   </button>
   <span class="ab-sep" id="psSep" hidden></span>
@@ -285,6 +298,33 @@
       <option value="powerpaint_pure">PowerPaint 纯扩散（大结构重构 · 偶发脑补）</option>
     </select>
   </label>
+
+  <div class="pp-prompt-box" id="ppPromptBox">
+    <div class="pp-prompt-head">
+      <label for="inpPrompt">文本修改（可选 · PowerPaint）</label>
+      <span class="pp-hint">留空=去杂物</span>
+    </div>
+    <div class="prompt-input-wrap">
+      <input type="text" id="inpPrompt" spellcheck="false" maxlength="240" placeholder="英文词更准，如 wooden bench / green lawn">
+      <button type="button" class="prompt-clear" id="btnClearPrompt" title="清空提示词" hidden>×</button>
+    </div>
+    <div class="prompt-chips" id="promptChips">
+      <button type="button" class="pchip" data-en="lush green grass lawn, natural sunlight">绿草地</button>
+      <button type="button" class="pchip" data-en="weathered stone pavement, natural texture">青石板</button>
+      <button type="button" class="pchip" data-en="clear blue sky with soft white clouds">蓝天白云</button>
+      <button type="button" class="pchip" data-en="textured brick wall, natural lighting">砖墙</button>
+      <button type="button" class="pchip" data-en="soft creamy bokeh background, shallow depth of field">散景虚化</button>
+      <button type="button" class="pchip" data-en="vintage wooden park bench, natural shadow">木质长椅</button>
+    </div>
+    <label class="field row">
+      <input type="checkbox" id="chkShapeGuided">
+      <span>贴合选区形状生成（<code>P_shape</code>，填词时生效）</span>
+    </label>
+    <label class="field row">
+      <input type="checkbox" id="chkMultiVariant">
+      <span>一次生成 3 套候选方案（<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切换挑选，选中才记入历史）</span>
+    </label>
+  </div>
   <label class="field">
     <span>边缘外扩 <b id="lblExpand">6</b> px</span>
     <input type="range" id="rngExpand" min="0" max="40" value="6" step="1">

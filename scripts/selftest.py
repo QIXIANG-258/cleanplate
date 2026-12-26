@@ -453,6 +453,38 @@ def main() -> int:
     finally:
         shutil.rmtree(ps_root, ignore_errors=True)
 
+    # ---- 9. PowerPaint 文本提示词构造 + 3 方案会话暂存（不污染历史栈）
+    print("\n[9] PowerPaint 文本引导与 3 方案暂存")
+    from app.powerpaint import build_powerpaint_prompts
+
+    pos_rm, neg_rm = build_powerpaint_prompts("")
+    pos_obj, neg_obj = build_powerpaint_prompts("vintage wooden park bench", shape_guided=False)
+    pos_shp, neg_shp = build_powerpaint_prompts("wooden bench", shape_guided=True)
+    check("留空提示词走 P_ctxt 纯净移除", "P_ctxt_0" in pos_rm and "P_obj_0" in neg_rm)
+    check("填词默认走 P_obj 文本局部替换", "P_obj_0" in pos_obj and "vintage wooden park bench" in pos_obj and "P_obj_0" not in neg_obj)
+    check("勾选贴形走 P_shape 贴合选区生成", "P_shape_0" in pos_shp and "P_obj_0" not in pos_shp)
+
+    cses = mgr.create_from_bytes(buf.getvalue(), "cand_test.png")
+    cand_imgs = [
+        (np.clip(img.astype(np.int16) + 5, 0, 255).astype(np.uint8), "文本方案 1", 4.1),
+        (np.clip(img.astype(np.int16) + 10, 0, 255).astype(np.uint8), "文本方案 2", 4.2),
+        (np.clip(img.astype(np.int16) + 15, 0, 255).astype(np.uint8), "文本方案 3", 4.3),
+    ]
+    cinfo = cses.set_candidates(cand_imgs)
+    bid = cinfo["batch_id"]
+    check("暂存 3 方案不污染撤销栈", len(cinfo["variants"]) == 3 and cses.cursor == 0 and len(cses.steps) == 1)
+    check("候选文件可读取", cses.get_candidate_file(bid, 1) is not None and cses.get_candidate_file(bid, 9) is None)
+    cses.discard_candidates()
+    check("放弃候选清理磁盘文件且 cursor 仍为 0", cses.get_candidate_file(bid, 0) is None and cses.cursor == 0)
+
+    cinfo2 = cses.set_candidates(cand_imgs)
+    bid2 = cinfo2["batch_id"]
+    step_c = cses.commit_candidate(bid2, 1)
+    check("采用第 2 套方案仅新增 1 步历史且清理其余临时图",
+          step_c.index == 1 and cses.cursor == 1 and len(cses.steps) == 2
+          and cses.get_candidate_file(bid2, 0) is None
+          and np.array_equal(cses.current, cand_imgs[1][0]))
+
     print("\n" + "=" * 46)
     if fails:
         print(f"  失败 {fails} 项，需要修")

@@ -39,8 +39,24 @@ _ALLOW_PATTERNS = [
 
 _P_CTXT = " ".join(f"P_ctxt_{i}" for i in range(10))
 _P_OBJ = " ".join(f"P_obj_{i}" for i in range(10))
-_PROMPT = f"empty scene, clean background, {_P_CTXT}"
-_NEG_PROMPT = f"{_P_OBJ}, object, artifact, text, watermark, person, animal, moon, sun, ball"
+_P_SHAPE = " ".join(f"P_shape_{i}" for i in range(10))
+_PROMPT_REMOVE = f"empty scene, clean background, {_P_CTXT}"
+_NEG_REMOVE = f"{_P_OBJ}, object, artifact, text, watermark, person, animal, moon, sun, ball"
+_NEG_GEN = "blurry, low quality, artifact, watermark, deformed, distorted, bad anatomy"
+
+
+def build_powerpaint_prompts(prompt: str = "", shape_guided: bool = False) -> tuple[str, str]:
+    """根据用户输入构造 PowerPaint-V1 任务专用正/负提示词。
+
+    - prompt 为空：走 P_ctxt 上下文纯净去杂物（默认，100% 兼容旧行为）；
+    - prompt 非空 + shape_guided=False：走 P_obj 文本局部替换/生成；
+    - prompt 非空 + shape_guided=True ：走 P_shape 贴合选区形状生成。
+    """
+    clean = " ".join(str(prompt or "").strip().split())[:240]
+    if not clean:
+        return _PROMPT_REMOVE, _NEG_REMOVE
+    task_tok = _P_SHAPE if shape_guided else _P_OBJ
+    return f"{clean}, {task_tok}", _NEG_GEN
 
 
 def _has_diffusers() -> bool:
@@ -220,8 +236,10 @@ class PowerPaintEngine:
         strength: float = config.POWERPAINT_STRENGTH,
         guidance: float = config.POWERPAINT_GUIDANCE,
         seed: int = 42,
+        prompt: str = "",
+        shape_guided: bool = False,
     ) -> np.ndarray:
-        """从 LaMa 已擦净的裁剪图出发，对选区内做高频结构与质感精修，返回原裁剪尺寸 RGB。"""
+        """在单个裁剪区域执行 PowerPaint-V1 推理（支持去杂物 / P_obj 文本替换 / P_shape 贴形生成）。"""
         import torch
 
         if not self.ensure_model(allow_download=False):
@@ -237,14 +255,16 @@ class PowerPaintEngine:
         m_small = (m_small > 8).astype(np.uint8) * 255
         mask_pil = Image.fromarray(m_small)
 
+        pos_prompt, neg_prompt = build_powerpaint_prompts(prompt, shape_guided=shape_guided)
+
         with self._lock:
             if self.device == "cuda":
                 torch.cuda.empty_cache()
             gen = torch.Generator(device=self.device).manual_seed(int(seed))
             with torch.inference_mode():
                 out_np = self._pipe(
-                    prompt=_PROMPT,
-                    negative_prompt=_NEG_PROMPT,
+                    prompt=pos_prompt,
+                    negative_prompt=neg_prompt,
                     image=img_pil,
                     mask_image=mask_pil,
                     width=nw,
@@ -257,7 +277,7 @@ class PowerPaintEngine:
                 ).images[0]
 
         if not np.isfinite(out_np).all():
-            logger.warning("PowerPaint 输出出现非有限值，自动回退 LaMa 底图")
+            logger.warning("PowerPaint 输出出现非有限值，自动回退底图")
             return crop_lama
 
         pred = np.clip(out_np * 255.0 + 0.5, 0, 255).astype(np.uint8)

@@ -58,6 +58,9 @@ class Session:
     # 历史文件名用单调递增序号，**不能**用 len(steps)：
     # 淘汰最老一步后下标会前移，按长度命名就会撞上仍在使用的文件。
     seq: int = 1
+    # 3 方案临时候选（不进撤销历史，采用时才 push 唯一胜出方案）
+    cand_batch_id: Optional[str] = None
+    cand_items: list[dict] = field(default_factory=list)
 
     # -------------------------------------------------- 生命周期
 
@@ -80,6 +83,7 @@ class Session:
 
     def push(self, image_rgb: np.ndarray, label: str = "去杂物", elapsed: float = 0.0) -> Step:
         """把一次修复的结果记为一步。会丢弃当前步之后的重做分支。"""
+        self.discard_candidates()
         for s in self.steps[self.cursor + 1:]:
             _safe_unlink(s.file)
         self.steps = self.steps[: self.cursor + 1]
@@ -104,6 +108,7 @@ class Session:
         return step
 
     def undo(self) -> bool:
+        self.discard_candidates()
         if self.cursor <= 0:
             return False
         self.cursor -= 1
@@ -111,6 +116,7 @@ class Session:
         return True
 
     def redo(self) -> bool:
+        self.discard_candidates()
         if self.cursor >= len(self.steps) - 1:
             return False
         self.cursor += 1
@@ -118,11 +124,70 @@ class Session:
         return True
 
     def reset(self) -> None:
+        self.discard_candidates()
         for s in self.steps[1:]:
             _safe_unlink(s.file)
         self.steps = self.steps[:1]
         self.cursor = 0
         self.current = self.original.copy()
+
+    # -------------------------------------------------- 多方案临时候选
+
+    def discard_candidates(self) -> None:
+        """清理尚未采用的临时候选图文件。"""
+        for item in self.cand_items:
+            p = item.get("file")
+            if isinstance(p, Path):
+                _safe_unlink(p)
+        self.cand_items = []
+        self.cand_batch_id = None
+
+    def set_candidates(self, items: list[tuple[np.ndarray, str, float]]) -> dict:
+        """把一批多方案结果暂存到会话目录，不写入历史栈。"""
+        self.discard_candidates()
+        self.dir.mkdir(parents=True, exist_ok=True)
+        batch_id = uuid.uuid4().hex[:10]
+        saved: list[dict] = []
+        for i, (rgb, label, elapsed) in enumerate(items):
+            fpath = self.dir / f"cand_{batch_id}_{i}.png"
+            fpath.write_bytes(encode_png(rgb, quality_hint=2))
+            saved.append({
+                "index": i,
+                "label": label,
+                "elapsed": round(float(elapsed), 2),
+                "file": fpath,
+            })
+        self.cand_batch_id = batch_id
+        self.cand_items = saved
+        return {
+            "batch_id": batch_id,
+            "variants": [
+                {"index": x["index"], "label": x["label"], "elapsed": x["elapsed"]}
+                for x in saved
+            ],
+        }
+
+    def get_candidate_file(self, batch_id: str, index: int) -> Optional[Path]:
+        if not batch_id or batch_id != self.cand_batch_id:
+            return None
+        if index < 0 or index >= len(self.cand_items):
+            return None
+        p = self.cand_items[index]["file"]
+        return p if p.exists() else None
+
+    def commit_candidate(self, batch_id: str, index: int) -> Step:
+        if not batch_id or batch_id != self.cand_batch_id:
+            raise ValueError("候选方案已过期，请重新生成")
+        if index < 0 or index >= len(self.cand_items):
+            raise ValueError(f"非法的方案编号：{index}")
+        chosen = self.cand_items[index]
+        fpath: Path = chosen["file"]
+        if not fpath.exists():
+            raise ValueError("候选图像文件缺失，请重新生成")
+        rgb = load_image(fpath)[0]
+        label = str(chosen.get("label") or "去杂物")
+        elapsed = float(chosen.get("elapsed") or 0.0)
+        return self.push(rgb, label=label, elapsed=elapsed)
 
     # -------------------------------------------------- 输出
 

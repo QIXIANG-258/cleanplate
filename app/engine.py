@@ -143,25 +143,28 @@ class InpaintEngine:
         method: str = "lama",
         tile: bool = True,
         grain: float = config.DEFAULT_GRAIN,
+        prompt: str = "",
+        shape_guided: bool = False,
+        seed: int = 42,
     ) -> tuple[np.ndarray, float]:
-        """去杂物主流程。
+        """去杂物 / 文本局部修改主流程。
 
-        image_rgb : HWC uint8 RGB 原图
-        mask_alpha: HW uint8 选区（0~255，来自前端 PNG 的 alpha 通道）
-        expand    : mask 向外膨胀像素数
-        max_side  : 单块送模型的长边上限（None 用默认值）
-        feather   : 合成时边缘羽化强度（像素），0 表示硬边
-        method    : lama（默认）/ powerpaint（LaMa+PowerPaint 混合精修）/ powerpaint_pure（纯扩散）/ cv2（零模型快速模式）
-        tile      : True 走分区域推理（大图清晰得多），False 退回整图缩放
-        grain     : 颗粒再注入强度，0 表示关掉
+        image_rgb   : HWC uint8 RGB 原图
+        mask_alpha  : HW uint8 选区（0~255，来自前端 PNG 的 alpha 通道）
+        expand      : mask 向外膨胀像素数
+        max_side    : 单块送模型的长边上限（None 用默认值）
+        feather     : 合成时边缘羽化强度（像素），0 表示硬边
+        method      : lama（默认）/ powerpaint（LaMa+PowerPaint 混合精修）/ powerpaint_pure（纯扩散）/ cv2
+        tile        : True 走分区域推理（大图清晰得多），False 退回整图缩放
+        grain       : 颗粒再注入强度，0 表示关掉
+        prompt      : 可选英文提示词；留空走纯净去杂物，非空自动启用 PowerPaint P_obj / P_shape 局部生成
+        shape_guided: prompt 非空时是否贴合选区剪影形状生成（P_shape）
+        seed        : 扩散随机种子
 
         返回 (结果图, 耗时秒)。
         """
         t0 = time.time()
         h, w = image_rgb.shape[:2]
-        # LaMa 的 jit 模型会把输入 pad 到 8 的倍数再下采样，长边小于 16px 时
-        # padding 直接越界（实测 1×1 / 2×2 / 8×8 全崩，16×16 正常），
-        # 所以在这里挡一道，给前端一个能看懂的 400 而不是 500 堆栈。
         if min(h, w) < config.MIN_REPAIR_SIDE:
             raise ValueError(f"图片太小（{w}×{h}）：长边至少 {config.MIN_REPAIR_SIDE} px 才能修复")
 
@@ -170,29 +173,32 @@ class InpaintEngine:
         if mask.max() == 0:
             raise ValueError("没有检测到涂抹区域，请先用画笔圈出要去掉的杂物")
 
-        # 至少外扩 2px：合成时边缘要做羽化，如果不多扩一点，
-        # 羽化会吃掉选区最外圈，导致被去掉的东西留下一道淡淡的残影。
         expand_eff = max(int(expand), 2)
         k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (expand_eff * 2 + 1, expand_eff * 2 + 1))
         mask = cv2.dilate(mask, k, iterations=1)
 
+        clean_prompt = " ".join(str(prompt or "").strip().split())
+        # 用户显式输入文本提示词时，自动切到 PowerPaint（否则 LaMa/cv2 会忽略文本）
+        eff_method = method
+        if clean_prompt and eff_method in ("lama", "cv2"):
+            eff_method = "powerpaint"
+
         # 2) OpenCV 快速模式，不碰模型
-        if method == "cv2":
+        if eff_method == "cv2":
             out = cv2_inpaint(image_rgb, mask, radius=max(3, expand_eff))
-            # 快速模式补出来的更平滑，同样需要颗粒补偿
             if grain and grain > 0:
                 out = inject_grain(image_rgb, out, mask, strength=grain)
             return self._composite(image_rgb, out, mask, feather, expand_eff=expand_eff), time.time() - t0
 
         # 3) 准备模型
-        if method in ("lama", "powerpaint"):
+        if eff_method in ("lama", "powerpaint"):
             if not self.model_ready and not self.ensure_model(blocking=True):
                 raise RuntimeError(self._load_error or "模型未就绪")
 
         limit = max_side or self.max_side
 
         # 4) 推理
-        if method == "powerpaint":
+        if eff_method == "powerpaint":
             if not self.powerpaint.ensure_model(allow_download=False):
                 raise RuntimeError(self.powerpaint.status().get("error") or "精修模型未就绪")
             lama_base = (
@@ -201,33 +207,181 @@ class InpaintEngine:
                 else self._inpaint_full(image_rgb, mask, limit)
             )
             result_full = self._refine_regions_powerpaint(
-                image_rgb, lama_base, mask, limit, pure=False
+                image_rgb,
+                lama_base,
+                mask,
+                limit,
+                pure=False,
+                prompt=clean_prompt,
+                shape_guided=shape_guided,
+                seed=seed,
             )
-        elif method == "powerpaint_pure":
+        elif eff_method == "powerpaint_pure":
             if not self.powerpaint.ensure_model(allow_download=False):
                 raise RuntimeError(self.powerpaint.status().get("error") or "精修模型未就绪")
             result_full = self._refine_regions_powerpaint(
-                image_rgb, image_rgb, mask, limit, pure=True
+                image_rgb,
+                image_rgb,
+                mask,
+                limit,
+                pure=True,
+                prompt=clean_prompt,
+                shape_guided=shape_guided,
+                seed=seed,
             )
         elif tile:
             result_full = self._inpaint_regions(image_rgb, mask, limit)
         else:
             result_full = self._inpaint_full(image_rgb, mask, limit)
 
-        # 4.5) 颗粒再注入 —— 必须在合成**之前**做。
-        #      这样颗粒只会加在模型输出上，合成时选区外照样取原始像素，
-        #      「选区外 bit 级不变」这条底线不会被破坏。
+        # 4.5) 颗粒再注入（必须在合成之前做，守住选区外 0 bit 底线）
         if grain and grain > 0:
             result_full = inject_grain(image_rgb, result_full, mask, strength=grain)
 
         # 5) 只在选区合成，选区外保持原始像素完全不变
         out = self._composite(image_rgb, result_full, mask, feather, expand_eff=expand_eff)
         elapsed = time.time() - t0
+        tag = f"{eff_method}+text" if clean_prompt else eff_method
         logger.info(
-            f"修复完成 {w}x{h}（{method}{'/' + ('分区' if tile else '整图')}，"
+            f"修复完成 {w}x{h}（{tag}{'/' + ('分区' if tile else '整图')}，"
             f"颗粒 {grain:g}，耗时 {elapsed:.2f}s，设备 {self.device}）"
         )
         return out, elapsed
+
+    def inpaint_variants(
+        self,
+        image_rgb: np.ndarray,
+        mask_alpha: np.ndarray,
+        expand: int = config.DEFAULT_EXPAND,
+        max_side: Optional[int] = None,
+        feather: float = 1.6,
+        method: str = "powerpaint",
+        tile: bool = True,
+        grain: float = config.DEFAULT_GRAIN,
+        prompt: str = "",
+        shape_guided: bool = False,
+        base_seed: int = 42,
+        count: int = 3,
+    ) -> tuple[list[tuple[np.ndarray, str, float]], float]:
+        """一次生成多套候选方案（默认 3 套），全部严格保证选区外 0 bit 不变。
+
+        策略设计：
+          - 有文本提示词（P_obj / P_shape）：LaMa 抹底仅跑 1 次（混合模式），
+            随后用 3 个不同随机种子各跑 1 次 PowerPaint 生成 3 个创意变体；
+          - 无文本提示词（去杂物）：
+            · method == 'lama'：给出「LaMa 零幻觉 / 混合精修 / 纯扩散重构」三档同台对比；
+            · method == 'powerpaint'：LaMa 抹底只算 1 次，给出「保守精修 / 质感均衡 / 强纹理重构」3 方案；
+            · method == 'powerpaint_pure'：3 个不同随机种子的纯扩散方案。
+        """
+        t_all = time.time()
+        h, w = image_rgb.shape[:2]
+        if min(h, w) < config.MIN_REPAIR_SIDE:
+            raise ValueError(f"图片太小（{w}×{h}）：长边至少 {config.MIN_REPAIR_SIDE} px 才能修复")
+
+        mask = (mask_alpha > 8).astype(np.uint8) * 255
+        if mask.max() == 0:
+            raise ValueError("没有检测到涂抹区域，请先用画笔圈出目标区域")
+
+        expand_eff = max(int(expand), 2)
+        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (expand_eff * 2 + 1, expand_eff * 2 + 1))
+        mask = cv2.dilate(mask, k, iterations=1)
+
+        if not self.powerpaint.ensure_model(allow_download=False):
+            raise RuntimeError(self.powerpaint.status().get("error") or "3 方案候选需要 PowerPaint-V1 模型就绪")
+
+        clean_prompt = " ".join(str(prompt or "").strip().split())
+        limit = max_side or self.max_side
+        n_var = max(2, min(3, int(count)))
+        seeds = [int(base_seed), int(base_seed) + 101, int(base_seed) + 211][:n_var]
+
+        def _finish(raw_rgb: np.ndarray) -> np.ndarray:
+            rf = inject_grain(image_rgb, raw_rgb, mask, strength=grain) if (grain and grain > 0) else raw_rgb
+            return self._composite(image_rgb, rf, mask, feather, expand_eff=expand_eff)
+
+        # 按需计算一次 LaMa 底图，所有依赖 LaMa 的方案复用，省掉重复推理耗时
+        need_lama = (method in ("lama", "powerpaint")) or (bool(clean_prompt) and method != "powerpaint_pure")
+        lama_base = None
+        t_lama = 0.0
+        if need_lama:
+            if not self.model_ready and not self.ensure_model(blocking=True):
+                raise RuntimeError(self._load_error or "LaMa 模型未就绪")
+            tl0 = time.time()
+            lama_base = (
+                self._inpaint_regions(image_rgb, mask, limit)
+                if tile
+                else self._inpaint_full(image_rgb, mask, limit)
+            )
+            t_lama = time.time() - tl0
+
+        results: list[tuple[np.ndarray, str, float]] = []
+
+        if clean_prompt:
+            # 文本修改模式：3 个不同随机种子生成 3 个变体
+            use_pure = (method == "powerpaint_pure") or (lama_base is None)
+            base_in = image_rgb if use_pure else lama_base
+            for i, sd in enumerate(seeds):
+                tv0 = time.time()
+                raw = self._refine_regions_powerpaint(
+                    image_rgb,
+                    base_in,
+                    mask,
+                    limit,
+                    pure=use_pure,
+                    prompt=clean_prompt,
+                    shape_guided=shape_guided,
+                    seed=sd,
+                )
+                results.append((_finish(raw), f"文本方案 {i + 1}", round(time.time() - tv0, 2)))
+        elif method == "lama":
+            # LaMa 模式下开 3 方案：直接把「LaMa 极速 / 混合精修 / 纯扩散」摆到眼前三选一
+            results.append((_finish(lama_base), "LaMa 极速", round(t_lama, 2)))
+            tv1 = time.time()
+            raw_hyb = self._refine_regions_powerpaint(
+                image_rgb, lama_base, mask, limit, pure=False, seed=seeds[1]
+            )
+            results.append((_finish(raw_hyb), "混合精修", round(time.time() - tv1, 2)))
+            if n_var >= 3:
+                tv2 = time.time()
+                raw_pure = self._refine_regions_powerpaint(
+                    image_rgb, image_rgb, mask, limit, pure=True, seed=seeds[2]
+                )
+                results.append((_finish(raw_pure), "纯扩散重构", round(time.time() - tv2, 2)))
+        elif method == "powerpaint":
+            # 混合精修 3 档梯度：保守贴合 / 质感均衡 / 深度重构
+            plan = [
+                ("保守精修", False, 0.60, 8.5, seeds[0]),
+                ("质感均衡", False, 0.76, 9.0, seeds[1]),
+                ("深度重构", True,  1.00, 9.8, seeds[2] if len(seeds) > 2 else seeds[0] + 211),
+            ][:n_var]
+            for label, is_pure, st_v, gd_v, sd in plan:
+                tv0 = time.time()
+                base_in = image_rgb if is_pure else lama_base
+                raw = self._refine_regions_powerpaint(
+                    image_rgb,
+                    base_in,
+                    mask,
+                    limit,
+                    pure=is_pure,
+                    strength_override=st_v,
+                    guidance_override=gd_v,
+                    seed=sd,
+                )
+                results.append((_finish(raw), label, round(time.time() - tv0, 2)))
+        else:
+            # 纯扩散模式：3 个随机种子变体
+            for i, sd in enumerate(seeds):
+                tv0 = time.time()
+                raw = self._refine_regions_powerpaint(
+                    image_rgb, image_rgb, mask, limit, pure=True, seed=sd
+                )
+                results.append((_finish(raw), f"重构方案 {i + 1}", round(time.time() - tv0, 2)))
+
+        total_elapsed = time.time() - t_all
+        logger.info(
+            f"生成 {len(results)} 套候选方案 {w}x{h}（method={method}，"
+            f"prompt={bool(clean_prompt)}，总耗时 {total_elapsed:.2f}s）"
+        )
+        return results, total_elapsed
 
     # -------------------------------------------------- 整图模式
 
@@ -327,10 +481,16 @@ class InpaintEngine:
         mask: np.ndarray,
         limit: int,
         pure: bool = False,
+        prompt: str = "",
+        shape_guided: bool = False,
+        seed: int = 42,
+        strength_override: Optional[float] = None,
+        guidance_override: Optional[float] = None,
     ) -> np.ndarray:
         """PowerPaint-V1 分区推理：
-          · pure=False（混合精修）：从 LaMa 抹净的 base_img 出发，strength=0.76，稳且质感真；
-          · pure=True （纯扩散）：直接从原图出发，strength=1.0，大面积结构重构最利落。
+          · pure=False（混合精修）：从 LaMa 抹净的 base_img 出发，稳且质感真；
+          · pure=True （纯扩散）：直接从原图出发，strength=1.0；
+          · prompt 非空时自动切入 P_obj / P_shape 文本局部生成，并抬高重绘自由度。
         """
         H, W = image.shape[:2]
         n, _labels, stats, _centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
@@ -345,6 +505,26 @@ class InpaintEngine:
         boxes = self._merge_boxes(boxes, gap=min(96, max(48, limit // 24)))
         out = base_img.copy()
 
+        has_text = bool(str(prompt or "").strip())
+        if strength_override is not None:
+            eff_strength = float(strength_override)
+        elif pure:
+            eff_strength = 1.0
+        elif has_text:
+            # 文本生成从 LaMa 净底图出发，用高 strength 让新物体干净长出来且不带原杂物鬼影
+            eff_strength = 0.96
+        else:
+            eff_strength = config.POWERPAINT_STRENGTH
+
+        if guidance_override is not None:
+            eff_guidance = float(guidance_override)
+        elif has_text:
+            eff_guidance = 8.5
+        elif pure:
+            eff_guidance = 10.0
+        else:
+            eff_guidance = config.POWERPAINT_GUIDANCE
+
         for bx0, by0, bx1, by1 in boxes:
             bw, bh = bx1 - bx0, by1 - by0
             margin = min(max(H, W), max(160, int(0.85 * max(bw, bh))))
@@ -355,12 +535,18 @@ class InpaintEngine:
             crop_in = base_img[cy0:cy1, cx0:cx1]
             cmask = mask[cy0:cy1, cx0:cx1]
 
-            if pure:
-                pred = self.powerpaint.refine_crop(
-                    crop_in, cmask, strength=1.0, guidance=10.0
-                )
-            else:
-                pred = self.powerpaint.refine_crop(crop_in, cmask)
+            pred = self.powerpaint.refine_crop(
+                crop_in,
+                cmask,
+                strength=eff_strength,
+                guidance=eff_guidance,
+                seed=seed,
+                prompt=prompt,
+                shape_guided=shape_guided,
+            )
+            # SD 1.5 VAE 解码本身带 ±3~8 级整体偏色/提亮，导致天空等平滑区出现微弱框边；
+            # _match_seam_color 只采样选区外环的 VAE 往返残差（不碰新物体的颜色），
+            # 无论去杂物还是文本生成都做一次外环色偏对齐，即可消除白框且保住新物体本色。
             pred = self._match_seam_color(crop_orig, pred, cmask)
             sub_out = out[cy0:cy1, cx0:cx1]
             sub_out[cmask > 0] = pred[cmask > 0]

@@ -376,6 +376,10 @@ async def api_session_inpaint(
     method: str = Form("lama"),
     tile: bool = Form(True),
     grain: float = Form(config.DEFAULT_GRAIN),
+    prompt: str = Form(""),
+    shape_guided: bool = Form(False),
+    seed: Optional[int] = Form(None),
+    num_variants: int = Form(1),
 ):
     s = _need(sid)
     mask_bytes = await mask.read()
@@ -391,8 +395,6 @@ async def api_session_inpaint(
     except (OSError, ValueError) as e:
         raise HTTPException(400, f"mask 解析失败：{e}") from e
 
-    # 参数夹取：前端滑块本来就在范围内，这里防的是手搓请求。
-    # feather 过大时羽化会把改动外溢到选区外，grain 无上限会把补全区压成饱和噪点。
     expand_v = min(config.EXPAND_MAX, max(0, int(expand)))
     feather_v = min(config.FEATHER_MAX, max(0.0, float(feather)))
     grain_v = min(config.GRAIN_MAX, max(0.0, float(grain)))
@@ -400,11 +402,53 @@ async def api_session_inpaint(
     if max_side:
         max_side_v = min(config.MAX_SIDE_MAX, max(config.MAX_SIDE_MIN, int(max_side)))
 
+    clean_prompt = " ".join(str(prompt or "").strip().split())[:240]
+    n_var = 3 if int(num_variants) >= 2 else 1
+    seed_v = int(seed) if seed is not None else 42
+
+    if n_var > 1:
+        try:
+            items, elapsed = engine.inpaint_variants(
+                s.current,
+                alpha,
+                expand=expand_v,
+                max_side=max_side_v,
+                feather=feather_v,
+                method="powerpaint" if method == "cv2" else method,
+                tile=tile,
+                grain=grain_v,
+                prompt=clean_prompt,
+                shape_guided=bool(shape_guided),
+                base_seed=seed_v,
+                count=n_var,
+            )
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        except Exception as e:  # noqa: BLE001
+            logger.exception("多方案推理失败")
+            raise HTTPException(500, f"多方案推理失败：{type(e).__name__}: {e}") from e
+
+        cand = s.set_candidates(items)
+        bid = cand["batch_id"]
+        for v in cand["variants"]:
+            idx = v["index"]
+            v["url"] = f"/api/session/{sid}/candidate/{bid}/{idx}"
+            v["thumb_url"] = f"/api/session/{sid}/candidate/{bid}/{idx}?max_side=360"
+        return {
+            "ok": True,
+            "mode": "candidates",
+            "batch_id": bid,
+            "elapsed": round(elapsed, 2),
+            "variants": cand["variants"],
+            "session": s.state(),
+        }
+
     try:
         result, elapsed = engine.inpaint(
             s.current, alpha, expand=expand_v,
             max_side=max_side_v, feather=feather_v, method=method, tile=tile,
-            grain=grain_v,
+            grain=grain_v, prompt=clean_prompt, shape_guided=bool(shape_guided),
+            seed=seed_v,
         )
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
@@ -412,9 +456,47 @@ async def api_session_inpaint(
         logger.exception("推理失败")
         raise HTTPException(500, f"推理失败：{type(e).__name__}: {e}") from e
 
-    step = s.push(result, label="去杂物", elapsed=elapsed)
+    step_label = f"文本修改：{clean_prompt[:14]}" if clean_prompt else "去杂物"
+    step = s.push(result, label=step_label, elapsed=elapsed)
     sam2.warm_image_async(s.current, _session_cache_key(s))
-    return {"ok": True, "elapsed": round(elapsed, 2), "step": step.index, "session": s.state()}
+    return {"ok": True, "mode": "single", "elapsed": round(elapsed, 2), "step": step.index, "session": s.state()}
+
+
+@app.get("/api/session/{sid}/candidate/{batch_id}/{index}")
+def api_session_candidate_image(
+    sid: str,
+    batch_id: str,
+    index: int,
+    max_side: Optional[int] = Query(None, ge=64, le=4096),
+):
+    s = _need(sid)
+    fpath = s.get_candidate_file(batch_id, index)
+    if fpath is None:
+        raise HTTPException(404, "候选方案不存在或已清理")
+    if max_side:
+        data = render_scaled(fpath, max_side=max_side, cache_dir=s.dir / "_cand_thumbs")
+        return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    return FileResponse(fpath, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/session/{sid}/candidate/{batch_id}/commit")
+def api_session_candidate_commit(sid: str, batch_id: str, payload: dict):
+    s = _need(sid)
+    try:
+        index = int(payload["index"])
+        step = s.commit_candidate(batch_id, index)
+    except (KeyError, TypeError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+    sam2.warm_image_async(s.current, _session_cache_key(s))
+    return {"ok": True, "step": step.index, "session": s.state()}
+
+
+@app.post("/api/session/{sid}/candidate/{batch_id}/discard")
+def api_session_candidate_discard(sid: str, batch_id: str):
+    s = _need(sid)
+    if s.cand_batch_id == batch_id:
+        s.discard_candidates()
+    return {"ok": True, "session": s.state()}
 
 
 @app.post("/api/session/{sid}/undo")

@@ -6,5 +6,5 @@ LaMa 推理实现参考了开源项目 IOPaint（原 LaMa Cleaner，Sanster/IOPa
 模型封装方式，但去掉了其庞大的 Web/Gradio 依赖，保留精简高效的本地推理与选区链路。
 """
 
-__version__ = "0.04"
+__version__ = "0.05"
 __app_name__ = "CleanPlate"
