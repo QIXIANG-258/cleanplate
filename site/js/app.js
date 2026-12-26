@@ -652,10 +652,13 @@
   layerCleanBtn.addEventListener("click", function () { setPsLayer("clean"); });
   layerOrigBtn.addEventListener("click", function () { setPsLayer("orig"); });
 
-  /* ── Theme Toggle ── */
+  /* ── Theme Toggle (Sun / Moon) ── */
   function syncThemeBtn() {
     var isLight = document.documentElement.getAttribute("data-theme") === "light";
-    themeToggle.textContent = isLight ? "暗房" : "浅色";
+    var label = isLight ? "切换到暗房模式" : "切换到浅色模式";
+    themeToggle.setAttribute("aria-label", label);
+    themeToggle.setAttribute("title", label);
+    themeToggle.setAttribute("aria-pressed", isLight ? "true" : "false");
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute("content", isLight ? "#F6F4EF" : "#09090B");
   }

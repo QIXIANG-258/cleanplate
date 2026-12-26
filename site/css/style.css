@@ -310,16 +310,22 @@ a {
   background: var(--surface-2);
 }
 
-.btn-pill--accent {
-  border-color: var(--amber-line);
-  background: var(--amber-soft);
-  color: var(--amber-text);
+.btn-icon {
+  width: 32px;
+  height: 32px;
+  padding: 0;
 }
 
-.btn-pill--accent:hover {
-  border-color: var(--amber);
-  background: var(--amber);
-  color: var(--amber-ink);
+.btn-icon .ico {
+  display: block;
+}
+
+[data-theme="dark"] .btn-icon .ico-moon {
+  display: none;
+}
+
+[data-theme="light"] .btn-icon .ico-sun {
+  display: none;
 }
 
 /* ── HERO (Step 01 Selection) & Step 03 Stage Header ── */
@@ -2279,6 +2285,12 @@ section[id] {
   .btn-pill {
     padding: 4px 9px;
     font-size: 11.5px;
+  }
+
+  .btn-pill.btn-icon {
+    width: 29px;
+    height: 29px;
+    padding: 0;
   }
 
   .hero {
