@@ -1,0 +1,62 @@
+{
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "scenes": [
+    {
+      "id": "meadow",
+      "title": "绿野花海 · 去除立牌",
+      "subtitle": "自然高频草地与天空交界纹理重建",
+      "width": 1280,
+      "height": 631,
+      "mask_pct": 3.15,
+      "distractor": "中央残旧告示牌与支架",
+      "timings_s": {
+        "lama": 3.87,
+        "hybrid": 7.39,
+        "pure": 5.54
+      },
+      "outside_diff_px": {
+        "lama": 0,
+        "hybrid": 0,
+        "pure": 0
+      }
+    },
+    {
+      "id": "lane",
+      "title": "林荫小道 · 清除水泥杆堆与停泊车",
+      "subtitle": "大面积前景杂物与树影地面重构",
+      "width": 1280,
+      "height": 811,
+      "mask_pct": 5.67,
+      "distractor": "左侧成堆水泥电杆 + 远处红车",
+      "timings_s": {
+        "lama": 0.61,
+        "hybrid": 7.68,
+        "pure": 3.59
+      },
+      "outside_diff_px": {
+        "lama": 0,
+        "hybrid": 0,
+        "pure": 0
+      }
+    },
+    {
+      "id": "viaduct",
+      "title": "山城高架 · 清空桥面行驶车辆",
+      "subtitle": "电影级 Clean Plate · 车道白线与护栏线性延续",
+      "width": 1280,
+      "height": 854,
+      "mask_pct": 0.27,
+      "distractor": "桥面两辆行驶出租车（保留蓝柱路灯）",
+      "timings_s": {
+        "lama": 0.21,
+        "hybrid": 2.6,
+        "pure": 2.61
+      },
+      "outside_diff_px": {
+        "lama": 0,
+        "hybrid": 0,
+        "pure": 0
+      }
+    }
+  ]
+}

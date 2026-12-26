@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CleanPlate — 本地 AI 摄影去杂物暗房 &amp; Photoshop 2026 原生滤镜</title>
+  <meta name="description" content="面向摄影师的本地 AI 去杂物暗房与 Photoshop 2026 (.8bf/.8li) 原生滤镜。选区外 0 bit 改动、16-bit ProPhoto RGB 直通、SAM 2.1 智能选区，支持 LaMa / 混合精修 / PowerPaint 三档本地 GPU 引擎。">
+  <meta name="theme-color" content="#0B0B0D">
+  <link rel="canonical" href="https://cleanplate.qxtime.dev/">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="CleanPlate — 本地 AI 摄影去杂物暗房 &amp; PS 原生滤镜">
+  <meta property="og:description" content="选区外 0 bit 改动 · 16-bit ProPhoto RGB 直通 · SAM 2.1 语义贴边 · LaMa + PowerPaint 三档本地 GPU 引擎。">
+  <meta property="og:url" content="https://cleanplate.qxtime.dev/">
+  <meta property="og:image" content="https://cleanplate.qxtime.dev/og-cover.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <script src="js/init.js?v=0e768b3ebc"></script>
+  <link rel="stylesheet" href="css/style.css?v=9942d4f2c3">
+  <script defer src="js/app.js?v=c6058f1314"></script>
+</head>
+<body>
+  <a class="skip-link" href="#comparator">跳到实拍对照仪</a>
+
+  <header class="topbar">
+    <div class="wrap topbar__inner">
+      <div class="topbar__left">
+        <a class="back-universe" href="https://universe.qxtime.dev/" title="返回 QX_t1me 星系导航">← universe</a>
+        <a class="brand" href="#top">
+          <span class="brand__dot" aria-hidden="true"></span>
+          <span class="brand__name">CleanPlate</span>
+        </a>
+        <span class="pill-ver">v0.04</span>
+        <span class="pill-ps">PS .8bf 原生滤镜</span>
+      </div>
+
+      <nav class="topbar__nav" aria-label="主导航">
+        <div class="nav-links">
+          <a class="nav-link" href="#comparator">实拍对照</a>
+          <a class="nav-link" href="#engines">三档引擎</a>
+          <a class="nav-link" href="#photoshop">PS 插件</a>
+          <a class="nav-link" href="#selection">智能选区</a>
+          <a class="nav-link" href="#start">开始使用</a>
+        </div>
+        <button id="themeToggle" class="btn-ghost" type="button" aria-label="切换暗房与浅色审片主题">浅色审片</button>
+        <a class="btn-ghost" href="https://github.com/QIXIANG-258/cleanplate" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero__head">
+          <div>
+            <div class="eyebrow">OPTICAL DARKROOM · LOCAL AI CLEAN PLATE</div>
+            <h1 class="hero__title">把杂物从画面拿走，<span class="amber">选区外 0 bit 改动</span></h1>
+            <p class="hero__desc">
+              面向摄影后期的本地 AI 去杂物暗房与 Photoshop 2026 原生滤镜。照片全程不出本机，原生直通 16-bit ProPhoto RGB 色彩管线，提供 LaMa 极速、混合精修与 PowerPaint 纯扩散三档本机 GPU 引擎。
+            </p>
+            <div class="hero__actions">
+              <a class="btn-amber" href="#start">↓ 本地安装与快速开始</a>
+              <a class="btn-outline" href="https://colab.research.google.com/github/QIXIANG-258/cleanplate/blob/main/colab/cleanplate_qxtime.ipynb" target="_blank" rel="noopener noreferrer">免费 Colab T4 体验 ↗</a>
+              <a class="btn-ps" href="#photoshop">Photoshop .8bf/.8li 插件 ↘</a>
+            </div>
+          </div>
+
+          <div class="readout-grid" aria-label="核心光学与隐私指标">
+            <div class="readout-cell">
+              <span class="readout-cell__k">OUTSIDE MASK</span>
+              <span class="readout-cell__v readout-cell__v--amber">0 bit 像素改动</span>
+            </div>
+            <div class="readout-cell">
+              <span class="readout-cell__k">COLOR PIPELINE</span>
+              <span class="readout-cell__v">16-bit ProPhoto RGB</span>
+            </div>
+            <div class="readout-cell">
+              <span class="readout-cell__k">PS INTEGRATION</span>
+              <span class="readout-cell__v readout-cell__v--ps">新建非破坏性图层</span>
+            </div>
+            <div class="readout-cell">
+              <span class="readout-cell__k">PRIVACY BOUNDARY</span>
+              <span class="readout-cell__v">仅监听 127.0.0.1</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hero Interactive Optical Comparator -->
+        <div id="comparator" class="instrument" aria-label="实拍三档引擎光学对照仪">
+          <div class="instrument__bar">
+            <div class="scene-tabs" role="group" aria-label="选择实拍样片">
+              <button class="scene-tab" type="button" data-scene="meadow" aria-pressed="true">
+                <span class="scene-tab__num">01</span><span>绿野花海 · 去除立牌</span>
+              </button>
+              <button class="scene-tab" type="button" data-scene="lane" aria-pressed="false">
+                <span class="scene-tab__num">02</span><span>林荫小道 · 清电杆与车</span>
+              </button>
+              <button class="scene-tab" type="button" data-scene="viaduct" aria-pressed="false">
+                <span class="scene-tab__num">03</span><span>山城高架 · 清空桥面车</span>
+              </button>
+            </div>
+
+            <div class="instrument__controls">
+              <div class="engine-seg" role="group" aria-label="切换修复引擎">
+                <button class="engine-btn" type="button" data-engine="lama" aria-pressed="true">LaMa 极速</button>
+                <button class="engine-btn" type="button" data-engine="hybrid" aria-pressed="false">混合精修</button>
+                <button class="engine-btn" type="button" data-engine="pure" aria-pressed="false">PowerPaint 纯扩散</button>
+              </div>
+              <button id="maskToggleBtn" class="mask-toggle" type="button" aria-pressed="false" title="在原片半区叠加 SAM 2.1 实测选区轮廓">
+                <span class="mask-dot" aria-hidden="true"></span>
+                <span>SAM 2.1 选区</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="wipe-stage">
+            <div id="wipeFrame" class="wipe-frame" data-mask="off">
+              <img id="afterImg" class="wipe-layer wipe-layer--after" src="assets/demos/meadow_lama.webp" alt="CleanPlate 修复后的洁净画面" width="1280" height="631">
+              <div class="wipe-orig-wrap">
+                <img id="origImg" class="wipe-layer" src="assets/demos/meadow_orig.webp" alt="未修复的原始实拍照片" width="1280" height="631">
+                <img id="maskImg" class="wipe-mask" src="assets/demos/meadow_mask.png" alt="SAM 2.1 琥珀色语义选区轮廓" width="1280" height="631">
+              </div>
+              <div id="wipeLine" class="wipe-line" role="slider" tabindex="0" aria-label="拖动对比原片与修复成品" aria-valuemin="0" aria-valuemax="100" aria-valuenow="46">
+                <div class="wipe-knob" aria-hidden="true">◀▶</div>
+              </div>
+              <span class="wipe-tag wipe-tag--left">ORIG 原片</span>
+              <span id="afterTag" class="wipe-tag wipe-tag--right">CLEANPLATE · LAMA 极速</span>
+            </div>
+          </div>
+
+          <div class="instrument__foot">
+            <div class="telemetry-pills">
+              <span class="t-pill">目标：<strong id="metaDistractor">中央残旧告示牌与支架</strong></span>
+              <span class="t-pill">实测耗时：<strong id="metaTiming">3.87 s</strong></span>
+              <span class="t-pill">选区占比：<strong id="metaMaskPct">3.15%</strong></span>
+              <span class="t-pill t-pill--ok">选区外改动：<strong id="metaOutside">0 px (0 bit)</strong></span>
+            </div>
+            <span id="metaGpu">RTX 4060 Laptop GPU 实机生成 · 无后期精修</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Three-Tier Engine Comparison -->
+    <section id="engines" class="band" aria-label="三档修复引擎对比">
+      <div class="wrap">
+        <div class="band__head">
+          <div>
+            <div class="eyebrow">THREE-TIER INPAINTING PIPELINE</div>
+            <h2 class="band__title">三档本机 GPU 引擎，按画面难度诚实选档</h2>
+          </div>
+          <p class="band__sub">没有万能的单一模型：规则建筑与天空怕扩散脑补，大面积草地与复杂地面又怕卷积发平。CleanPlate 把三档管线收进一个开关，且三档统一保证选区外 0 bit 不动。</p>
+        </div>
+
+        <div class="engine-grid">
+          <article class="engine-card is-active" data-engine-card="lama">
+            <div>
+              <div class="engine-card__top">
+                <span class="mono" style="font-size:12px;color:var(--text-3)">TIER 01</span>
+                <span class="engine-card__badge engine-card__badge--amber">默认 · 零幻觉</span>
+              </div>
+              <h3 class="engine-card__title">LaMa 极速</h3>
+              <p class="engine-card__sub">傅里叶卷积（FFC）结构推理 + 5-smooth FFT 补边 + 接缝色差扩散与严格向内羽化。</p>
+              <table class="timing-table" aria-label="LaMa 实测耗时">
+                <tr><td>01 绿野花海去立牌</td><td data-t="meadow:lama">3.87 s</td></tr>
+                <tr><td>02 林荫小道去杆堆与车</td><td data-t="lane:lama">0.61 s</td></tr>
+                <tr><td>03 山城高架清两辆出租</td><td data-t="viaduct:lama">0.21 s</td></tr>
+              </table>
+              <ul class="engine-card__notes">
+                <li>零语义脑补，绝不凭空多画奇怪物体</li>
+                <li>天空、墙面、建筑直线透视与车道白线极稳</li>
+                <li>亚秒级响应，8 GB 显存可轻松开 2560px 分区</li>
+              </ul>
+            </div>
+            <button class="btn-try-engine" type="button" data-pick-engine="lama">在上方对照仪查看 LaMa 实测 ↑</button>
+          </article>
+
+          <article class="engine-card" data-engine-card="hybrid">
+            <div>
+              <div class="engine-card__top">
+                <span class="mono" style="font-size:12px;color:var(--text-3)">TIER 02</span>
+                <span class="engine-card__badge">推荐 · 质感精修</span>
+              </div>
+              <h3 class="engine-card__title">混合精修（LaMa + PowerPaint）</h3>
+              <p class="engine-card__sub">先用 LaMa 锁住几何与色温底座，再以低重绘幅度（bfloat16）调用 PowerPaint-V1 注入高频自然纹理。</p>
+              <table class="timing-table" aria-label="混合精修实测耗时">
+                <tr><td>01 绿野花海去立牌</td><td data-t="meadow:hybrid">7.39 s</td></tr>
+                <tr><td>02 林荫小道去杆堆与车</td><td data-t="lane:hybrid">7.68 s</td></tr>
+                <tr><td>03 山城高架清两辆出租</td><td data-t="viaduct:hybrid">2.60 s</td></tr>
+              </table>
+              <ul class="engine-card__notes">
+                <li>兼具 LaMa 构图稳定性与扩散模型真实颗粒</li>
+                <li>适合花海草坪、地砖石板与大面积自然背景</li>
+                <li>自动按选区边界做严格内缩合成，不跑色温</li>
+              </ul>
+            </div>
+            <button class="btn-try-engine" type="button" data-pick-engine="hybrid">在上方对照仪查看混合精修 ↑</button>
+          </article>
+
+          <article class="engine-card" data-engine-card="pure">
+            <div>
+              <div class="engine-card__top">
+                <span class="mono" style="font-size:12px;color:var(--text-3)">TIER 03</span>
+                <span class="engine-card__badge">重构 · 纯扩散</span>
+              </div>
+              <h3 class="engine-card__title">PowerPaint 纯扩散</h3>
+              <p class="engine-card__sub">绕过 LaMa 底座，直接使用 PowerPaint-V1 物体移除提示词与上下文重绘大面积复杂遮挡。</p>
+              <table class="timing-table" aria-label="PowerPaint 纯扩散实测耗时">
+                <tr><td>01 绿野花海去立牌</td><td data-t="meadow:pure">5.54 s</td></tr>
+                <tr><td>02 林荫小道去杆堆与车</td><td data-t="lane:pure">3.59 s</td></tr>
+                <tr><td>03 山城高架清两辆出租</td><td data-t="viaduct:pure">2.61 s</td></tr>
+              </table>
+              <ul class="engine-card__notes">
+                <li>面对超大面积暗色遮挡（如黑伞/柱体）不留灰印</li>
+                <li>选区外同样 100% bit 级保留原图，无全图模糊</li>
+                <li>注：纯扩散偶有随机脑补，建议先试 LaMa/混合</li>
+              </ul>
+            </div>
+            <button class="btn-try-engine" type="button" data-pick-engine="pure">在上方对照仪查看纯扩散 ↑</button>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Photoshop 2026 Native .8bf + .8li Filter -->
+    <section id="photoshop" class="band" aria-label="Photoshop 2026 原生滤镜">
+      <div class="wrap">
+        <div class="band__head">
+          <div>
+            <div class="ps-eyebrow">PHOTOSHOP 2026 NATIVE PLUGIN · .8bf + .8li</div>
+            <h2 class="band__title">像 Nik / Imagenomic 一样在 Photoshop 内直调</h2>
+          </div>
+          <p class="band__sub">告别“导 JPG → 切浏览器修图 → 再导回 PS 对齐”的割裂流程。通过 Adobe C++ SDK 原生插件双模块协同，一键呼出独立暗房窗并新建非破坏性图层回写。</p>
+        </div>
+
+        <div class="ps-grid">
+          <div class="ps-mockup">
+            <div class="ps-mockup__bar">
+              <span class="ps-mockup__title">
+                <span class="ps-badge-solid">PS 滤镜</span>
+                <span>CleanPlate Studio · 16-bit · ProPhoto RGB</span>
+              </span>
+              <span class="mono" style="color:var(--text-3)">非破坏性工作流</span>
+            </div>
+
+            <div class="ps-mockup__body">
+              <div class="ps-canvas-pane">
+                <img id="psPreviewImg" class="ps-canvas-img" src="assets/demos/viaduct_lama.webp" alt="Photoshop CleanPlate 新建图层回写预览" width="1280" height="854">
+                <div class="ps-status-strip">
+                  <span id="psLayerStatus">显示图层：CleanPlate（已去除 2 辆桥面车辆）</span>
+                  <span>ICC: ProPhoto RGB</span>
+                </div>
+              </div>
+
+              <div class="ps-layers-pane">
+                <div>
+                  <div class="ps-layers-head">
+                    <span>图层 LAYERS</span>
+                    <span>点击切换预览</span>
+                  </div>
+                  <div class="layer-stack" style="margin-top:10px" role="group" aria-label="模拟 Photoshop 图层切换">
+                    <button id="layerCleanBtn" class="layer-row is-active" type="button" aria-pressed="true">
+                      <span class="layer-eye" aria-hidden="true">◉</span>
+                      <span class="layer-meta">
+                        <span class="layer-name">CleanPlate</span>
+                        <span class="layer-sub">新建图层 · 16-bit · 0 bit 外溢</span>
+                      </span>
+                    </button>
+                    <button id="layerOrigBtn" class="layer-row" type="button" aria-pressed="false">
+                      <span class="layer-eye" aria-hidden="true">○</span>
+                      <span class="layer-meta">
+                        <span class="layer-name">背景 / 原图层</span>
+                        <span class="layer-sub">完整保留 · 零破坏覆盖</span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="ps-commit-bar">
+                  <span>应用回 PS</span>
+                  <span>Ctrl+Enter</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ps-specs">
+            <article class="ps-spec-card">
+              <h3><span class="pill-ps">.8li + .8bf</span> 双模块非破坏性新建图层</h3>
+              <p>在 Photoshop 中点击「滤镜 → CleanPlate → CleanPlate…」，由 <code>.8li</code> 自动机插件负责先复制图层并命名 <code>CleanPlate</code>，再调用 <code>.8bf</code> 滤镜写入，原图层 100% 完好留底，随时可加蒙版微调。</p>
+              <div class="ps-flow-steps">
+                <span class="ps-step-chip">滤镜菜单呼出</span>
+                <span>→</span>
+                <span class="ps-step-chip">WebView2 独立暗房窗</span>
+                <span>→</span>
+                <span class="ps-step-chip">新建 CleanPlate 图层</span>
+              </div>
+            </article>
+
+            <article class="ps-spec-card">
+              <h3>16-bit 精度与 ICC 色彩空间原样直通</h3>
+              <p>走本地 16-bit 无损 TIFF 桥接（含完整 ICC Profile 透传），在 16-bit ProPhoto RGB / Adobe RGB / Display P3 大图下同样精确合成，绝不发生 8-bit sRGB 断层或色偏。</p>
+            </article>
+
+            <article class="ps-spec-card">
+              <h3>源码透明 · 合规自编译指南</h3>
+              <p>遵循 Adobe SDK 许可协议，开源仓库仅公开插件 C++ 源码与 CMake 脚本，不分发闭源 <code>.8bf/.8li</code> 二进制；已实测支持 Photoshop 2026 + Adobe SDK 2027 一键编译与安装。</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: 4 Precision Selection Tools -->
+    <section id="selection" class="band" aria-label="四种智能选区工具">
+      <div class="wrap">
+        <div class="band__head">
+          <div>
+            <div class="eyebrow">PRECISION MASKING · 4 SELECTION ENGINES</div>
+            <h2 class="band__title">把要修的洞掐到最小，绝不侵蚀保留主体</h2>
+          </div>
+          <p class="band__sub">AI 修复质量一半取决于选区贴合度。除手动画笔（B）与橡皮（E）外，内置四种可叠合的智能选区算法，全部在本机毫秒级响应。</p>
+        </div>
+
+        <div class="tools-grid">
+          <article class="tool-card">
+            <div class="tool-card__head">
+              <span class="kbd-key">S</span>
+              <span class="tool-card__algo">SAM 2.1 Tiny · ~20ms</span>
+            </div>
+            <h3>AI 语义点选</h3>
+            <p>左键点物体即选，<code>Alt+点</code> 排除误选区，<code>Shift+点</code> 连续加选多个物体。复杂路人、遮挡伞、电杆堆最省心。</p>
+          </article>
+
+          <article class="tool-card">
+            <div class="tool-card__head">
+              <span class="kbd-key">L</span>
+              <span class="tool-card__algo">Color Sobel + Livewire</span>
+            </div>
+            <h3>彩色磁性套索</h3>
+            <p>基于 3 通道彩色梯度与 Dijkstra 最短路寻边，沿物体边缘拖动自动吸合边界，回到起点闭合。</p>
+          </article>
+
+          <article class="tool-card">
+            <div class="tool-card__head">
+              <span class="kbd-key">K</span>
+              <span class="tool-card__algo">SAM 2.1 / MBD+GrabCut</span>
+            </div>
+            <h3>粗框智能收缩</h3>
+            <p>随手拉一个松散方框，优先走 SAM 2.1 框内纯度打分收缩，未下载模型时无缝回退 MBD 显著性 + Lab GrabCut。</p>
+          </article>
+
+          <article class="tool-card">
+            <div class="tool-card__head">
+              <span class="kbd-key">W</span>
+              <span class="tool-card__algo">CIE Lab ΔE Flood</span>
+            </div>
+            <h3>感知色差魔棒</h3>
+            <p>在人眼感知均匀的 CIE Lab 空间按 ΔE 容差做连通域生长，天空、墙面与等亮度异色区域一击精准选中。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: Local Install & Google Colab Dual Start -->
+    <section id="start" class="band" aria-label="本地部署与云端体验">
+      <div class="wrap">
+        <div class="band__head">
+          <div>
+            <div class="eyebrow">GET STARTED · LOCAL OR CLOUD T4</div>
+            <h2 class="band__title">本机零上传部署，或用免费 Colab T4 直接试玩</h2>
+          </div>
+          <p class="band__sub">MIT 协议完全开源。有 NVIDIA 独显（推荐 6 GB+）直接本地跑；暂时没有显卡也可一键打开官方 Colab 笔记本白嫖 T4 算力。</p>
+        </div>
+
+        <div class="start-grid">
+          <article class="start-card start-card--primary">
+            <div>
+              <span class="engine-card__badge engine-card__badge--amber">推荐 · 本地暗房</span>
+              <h3>Windows / Python 本机一键部署</h3>
+              <p>照片全程只在本机内存中流转，服务仅绑定 <code>127.0.0.1:8240</code>，首次启动自动按需拉取约 196 MB 的 LaMa 权重，SAM 2.1 与 PowerPaint 均可在设置里按需勾选。</p>
+            </div>
+
+            <div class="code-box">
+              <div class="code-box__bar">
+                <span>WINDOWS · POWERSHELL / CMD</span>
+                <button id="copyInstallBtn" class="btn-copy" type="button">复制命令</button>
+              </div>
+              <pre><span class="cm"># 1. 克隆仓库并一键配置环境（CUDA / 或加 cpu 参数）</span>
+git clone https://github.com/QIXIANG-258/cleanplate.git
+cd cleanplate
+<span class="hl">scripts\setup.bat</span>
+
+<span class="cm"># 2. 启动本地暗房界面（自动打开 http://127.0.0.1:8240）</span>
+<span class="hl">启动.bat</span></pre>
+            </div>
+
+            <div class="card-actions">
+              <a class="btn-amber" href="https://github.com/QIXIANG-258/cleanplate" target="_blank" rel="noopener noreferrer">打开 GitHub 仓库 ↗</a>
+              <a class="btn-outline" href="https://github.com/QIXIANG-258/cleanplate/blob/main/ps-plugin/README.md" target="_blank" rel="noopener noreferrer">PS 插件编译文档 ↗</a>
+            </div>
+          </article>
+
+          <article class="start-card">
+            <div>
+              <span class="engine-card__badge">免装 · 云端 GPU</span>
+              <h3>Google Colab 免费 T4 交互暗房</h3>
+              <p>笔记本直接复用仓库里的 CleanPlate 后端与交互涂抹画布，通过 Colab 官方内核端口代理开放（零第三方隧道封号风险）。</p>
+            </div>
+
+            <ul class="check-list">
+              <li>无需本机 NVIDIA 独显，免费借用 Colab T4 15 GB 显存</li>
+              <li>完整交互式画笔、SAM 2.1 AI 点选、磁性套索与对比线</li>
+              <li>支持直接挂载 Google Drive 读写 RAW 转出大图</li>
+              <li>内置无界面整夹批量去固定角标 / 水印模式</li>
+            </ul>
+
+            <div class="card-actions">
+              <a class="btn-outline" href="https://colab.research.google.com/github/QIXIANG-258/cleanplate/blob/main/colab/cleanplate_qxtime.ipynb" target="_blank" rel="noopener noreferrer">在 Google Colab 打开 ↗</a>
+              <a class="btn-ghost" href="https://universe.qxtime.dev/">返回 QX_t1me 星系</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div>CleanPlate · v0.04 · Local AI Optical Darkroom &amp; PS Native Filter · MIT License</div>
+      <div class="footer-links">
+        <a href="https://universe.qxtime.dev/">universe.qxtime.dev</a>
+        <a href="https://bebop.qxtime.dev/">bebop.qxtime.dev</a>
+        <a href="https://github.com/QIXIANG-258/cleanplate" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

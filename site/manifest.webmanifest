@@ -1,0 +1,13 @@
+{
+  "name": "CleanPlate — 本地 AI 摄影去杂物暗房 & PS 原生滤镜",
+  "short_name": "CleanPlate",
+  "description": "选区外 0 bit 改动、16-bit ProPhoto RGB 原生直通的本地 AI 去杂物暗房工具与 Photoshop 2026 原生滤镜。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0B0D",
+  "theme_color": "#0B0B0D",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
