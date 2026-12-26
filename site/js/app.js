@@ -1,36 +1,18 @@
 /* ==========================================================================
- * cleanplate.qxtime.dev v2 — Kinetic Optical Darkroom Controller
- *   - Auto-choreographed Hero loop: SAM 2.1 click pulse -> mask bloom ->
- *     glowing optical beam sweep -> crisp clean plate reveal
+ * cleanplate.qxtime.dev — Kinetic Optical Darkroom Controller
+ *   - Auto-choreographed Hero loop: click pulse -> mask bloom ->
+ *     optical beam sweep -> clean plate reveal (zero developer jargon)
  *   - Smooth 60fps damped pointer wipe + hold-to-peek original
- *   - Retouch4me-style Accordion-Width 3-engine hover cards
- *   - Live 4-tool SVG selection visualizer + PS blue-sweep layer switcher
- *   - Scroll choreography via IntersectionObserver
+ *   - Accordion-width 3-mode hover cards
+ *   - Live 4-tool SVG selection visualizer + PS optical-sweep layer switcher
  * ========================================================================== */
 (function () {
   "use strict";
 
-  var DEMO_DATA = {
-    scenes: {
-      meadow: {
-        id: "meadow",
-        dotX: "50%",
-        dotY: "48%",
-        timings_s: { lama: 3.87, hybrid: 7.39, pure: 5.54 }
-      },
-      lane: {
-        id: "lane",
-        dotX: "28%",
-        dotY: "70%",
-        timings_s: { lama: 0.61, hybrid: 7.68, pure: 3.59 }
-      },
-      viaduct: {
-        id: "viaduct",
-        dotX: "48%",
-        dotY: "61%",
-        timings_s: { lama: 0.21, hybrid: 2.60, pure: 2.61 }
-      }
-    }
+  var SCENES = {
+    meadow:  { id: "meadow",  dotX: "50%", dotY: "48%" },
+    lane:    { id: "lane",    dotX: "28%", dotY: "70%" },
+    viaduct: { id: "viaduct", dotX: "48%", dotY: "61%" }
   };
 
   var ENGINE_NAMES = { lama: "LaMa 极速", hybrid: "混合精修", pure: "纯扩散" };
@@ -60,22 +42,11 @@
   var autoPlayBtn = $("autoPlayBtn");
   var engineTrack = $("engineTrack");
   var themeToggle = $("themeToggle");
-  var toastEl = $("toast");
 
   var prefersReduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (prefersReduced) state.autoPlay = false;
 
-  var toastTimer = null;
-  function showToast(msg) {
-    toastEl.textContent = msg;
-    toastEl.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () {
-      toastEl.classList.remove("show");
-    }, 2200);
-  }
-
-  /* ── Smooth 60fps damped curtain rendering loop ── */
+  /* ── Smooth 60fps damped curtain loop ── */
   function setWipeImmediate(pct) {
     var v = Math.max(2, Math.min(98, pct));
     state.curWipe = v;
@@ -97,7 +68,6 @@
       }
       var diff = state.targetWipe - state.curWipe;
       if (Math.abs(diff) > 0.04) {
-        // Critically damped smooth glide
         var factor = 1 - Math.exp(-14 * dt);
         state.curWipe += diff * factor;
         wipeFrame.style.setProperty("--wipe", state.curWipe.toFixed(2) + "%");
@@ -108,13 +78,7 @@
     requestAnimationFrame(tick);
   }
 
-  /* ── Auto-Choreographed 4-Phase Magic Loop (6.2s cycle) ──
-   *  0.0s–1.1s : Show original photo (curtain at 92%)
-   *  1.1s–2.4s : SAM 2.1 amber click pulse + mask contour bloom ON
-   *  2.4s–4.4s : Glowing optical beam glides 92% -> 10% erasing distractor!
-   *  4.4s–5.7s : Hold crisp clean plate (mask fades out cleanly)
-   *  5.7s–6.2s : Reset glide to 92% for next loop
-   */
+  /* ── Auto-Choreographed 4-Phase Visual Loop (6.4s cycle) ── */
   var cycleOrigin = performance.now();
   var lastAutoPhase = "";
 
@@ -129,9 +93,7 @@
 
   function updateAutoChoreography(now) {
     var elapsed = ((now - cycleOrigin) % 6400) / 1000;
-    var sc = DEMO_DATA.scenes[state.scene];
-    var tSec = sc && sc.timings_s ? sc.timings_s[state.engine] : 0.61;
-    var baseLabel = ENGINE_NAMES[state.engine] + " · " + tSec.toFixed(2) + " s · 选区外 0 px";
+    var modeName = ENGINE_NAMES[state.engine] || "LaMa 极速";
 
     if (elapsed < 1.0) {
       state.targetWipe = 92;
@@ -139,7 +101,7 @@
         lastAutoPhase = "orig";
         wipeFrame.classList.remove("is-pulsing");
         wipeFrame.setAttribute("data-mask", state.userMaskOn ? "on" : "off");
-        phaseText.textContent = "原片检视 · " + baseLabel;
+        phaseText.textContent = "原始画面";
       }
     } else if (elapsed < 2.3) {
       state.targetWipe = 92;
@@ -147,23 +109,23 @@
         lastAutoPhase = "sam";
         wipeFrame.classList.add("is-pulsing");
         wipeFrame.setAttribute("data-mask", "on");
-        phaseText.textContent = "SAM 2.1 语义贴边锁定";
+        phaseText.textContent = "智能识别选区";
       }
     } else if (elapsed < 4.2) {
       var u = easeInOutCubic((elapsed - 2.3) / 1.9);
-      state.targetWipe = 92 - 82 * u; // 92% -> 10%
+      state.targetWipe = 92 - 82 * u;
       if (lastAutoPhase !== "wipe") {
         lastAutoPhase = "wipe";
         wipeFrame.classList.remove("is-pulsing");
         wipeFrame.setAttribute("data-mask", "on");
-        phaseText.textContent = "光学抹除中 · " + ENGINE_NAMES[state.engine];
+        phaseText.textContent = "正在抹除 · " + modeName;
       }
     } else if (elapsed < 5.7) {
       state.targetWipe = 10;
       if (lastAutoPhase !== "clean") {
         lastAutoPhase = "clean";
         wipeFrame.setAttribute("data-mask", state.userMaskOn ? "on" : "off");
-        phaseText.textContent = "洁净成品 · " + baseLabel;
+        phaseText.textContent = "修复完成 · " + modeName;
       }
     } else {
       var back = easeInOutCubic((elapsed - 5.7) / 0.7);
@@ -188,21 +150,18 @@
   }
 
   function updateStaticPhaseText() {
-    var sc = DEMO_DATA.scenes[state.scene];
-    var tSec = sc && sc.timings_s ? sc.timings_s[state.engine] : 0.61;
-    phaseText.textContent = ENGINE_NAMES[state.engine] + " · " + tSec.toFixed(2) + " s · 选区外 0 px";
+    phaseText.textContent = "修复对比 · " + (ENGINE_NAMES[state.engine] || "LaMa 极速");
   }
 
-  /* ── Sync Scene & Engine ── */
   function renderStage(restartLoop) {
-    var sc = DEMO_DATA.scenes[state.scene];
+    var sc = SCENES[state.scene];
     if (!sc) return;
 
     origImg.src = "assets/demos/" + sc.id + "_orig.webp";
     maskImg.src = "assets/demos/" + sc.id + "_mask.png";
     afterImg.src = "assets/demos/" + sc.id + "_" + state.engine + ".webp";
-    aiPulseDot.style.setProperty("--dot-x", sc.dotX || "50%");
-    aiPulseDot.style.setProperty("--dot-y", sc.dotY || "50%");
+    aiPulseDot.style.setProperty("--dot-x", sc.dotX);
+    aiPulseDot.style.setProperty("--dot-y", sc.dotY);
 
     document.querySelectorAll(".thumb-pick").forEach(function (btn) {
       btn.setAttribute("aria-pressed", btn.dataset.scene === state.scene ? "true" : "false");
@@ -220,20 +179,6 @@
       resetCycle();
     }
   }
-
-  /* Hydrate exact timings from demos.json */
-  fetch("assets/demos/demos.json")
-    .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (data) {
-      if (!data || !Array.isArray(data.scenes)) return;
-      data.scenes.forEach(function (sc) {
-        if (DEMO_DATA.scenes[sc.id] && sc.timings_s) {
-          DEMO_DATA.scenes[sc.id].timings_s = sc.timings_s;
-        }
-      });
-      updateStaticPhaseText();
-    })
-    .catch(function () {});
 
   /* ── Interactive Drag + Keyboard Wipe + Hold-to-Peek ── */
   function updateTargetFromX(clientX) {
@@ -321,7 +266,7 @@
     setAutoPlay(!state.autoPlay);
   });
 
-  /* ── Retouch4me-Style Accordion Hover / Focus Cards ── */
+  /* ── Accordion Hover / Focus Cards ── */
   var accCards = document.querySelectorAll(".acc-card");
   function expandAcc(target) {
     accCards.forEach(function (c) {
@@ -357,7 +302,7 @@
     });
   });
 
-  /* ── Photoshop Layer Simulator with Blue Optical Sweep ── */
+  /* ── Photoshop Layer Simulator with Optical Sweep ── */
   var psPhotoBox = $("psPhotoBox");
   var layerCleanBtn = $("layerCleanBtn");
   var layerOrigBtn = $("layerOrigBtn");
@@ -368,7 +313,7 @@
     var isClean = mode === "clean";
     psPhotoBox.setAttribute("data-layer", mode);
     psPhotoBox.classList.remove("is-sweeping");
-    void psPhotoBox.offsetWidth; // trigger CSS animation replay
+    void psPhotoBox.offsetWidth;
     psPhotoBox.classList.add("is-sweeping");
 
     layerCleanBtn.classList.toggle("is-active", isClean);
@@ -382,22 +327,6 @@
 
   layerCleanBtn.addEventListener("click", function () { setPsLayer("clean"); });
   layerOrigBtn.addEventListener("click", function () { setPsLayer("orig"); });
-
-  /* ── Copy Command ── */
-  $("copyInstallBtn").addEventListener("click", function () {
-    var cmd = [
-      "git clone https://github.com/QIXIANG-258/cleanplate.git",
-      "cd cleanplate && scripts\\setup.bat",
-      "启动.bat"
-    ].join("\n");
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(cmd).then(function () {
-        showToast("已复制本机部署命令");
-      }).catch(function () {
-        showToast("请手动复制");
-      });
-    }
-  });
 
   /* ── Theme Toggle ── */
   function syncThemeBtn() {
@@ -414,7 +343,7 @@
     syncThemeBtn();
   });
 
-  /* ── Scroll Choreography (IntersectionObserver) ── */
+  /* ── Scroll Choreography ── */
   var reveals = document.querySelectorAll(".reveal");
   if ("IntersectionObserver" in window && !prefersReduced) {
     var io = new IntersectionObserver(function (entries) {
