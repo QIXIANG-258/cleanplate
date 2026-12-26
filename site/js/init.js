@@ -10,7 +10,7 @@
     }
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", root.getAttribute("data-theme") === "light" ? "#F7F6F3" : "#0B0B0D");
+      meta.setAttribute("content", root.getAttribute("data-theme") === "light" ? "#F6F4EF" : "#09090B");
     }
   } catch (_) {}
 })();
