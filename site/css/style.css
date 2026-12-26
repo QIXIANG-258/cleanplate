@@ -322,17 +322,21 @@ a {
   color: var(--amber-ink);
 }
 
-/* ── HERO: Left Vertical Optical Scale + Pure Before/After Stage ── */
+/* ── HERO (Step 01 Selection) & Step 03 Stage Header ── */
 .hero {
-  padding: 24px 0 48px;
+  padding: 36px 0 64px;
+}
+
+.hero__top {
+  margin-bottom: 24px;
 }
 
 .hero__bar {
   display: flex;
-  align-items: baseline;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 18px;
+  margin-bottom: 22px;
   padding-left: 130px;
   flex-wrap: wrap;
 }
@@ -493,11 +497,12 @@ a {
 .mode-scale[data-idx="1"] .scale-needle { top: 50%; }
 .mode-scale[data-idx="2"] .scale-needle { top: calc(100% - 20px); }
 
-.hero__title {
+.hero__title,
+.stage__title {
   margin: 0;
-  font-size: clamp(28px, 3.5vw, 44px);
+  font-size: clamp(28px, 3.4vw, 42px);
   font-weight: 700;
-  line-height: 1.28;
+  line-height: 1.26;
   letter-spacing: -0.02em;
 }
 
@@ -880,6 +885,10 @@ a {
 }
 
 /* ── Section Band Spacing ── */
+section[id] {
+  scroll-margin-top: 64px;
+}
+
 .band {
   padding: 68px 0;
   border-top: 1px solid var(--border);
@@ -1895,7 +1904,8 @@ a {
     padding: 16px 0 32px;
   }
 
-  .hero__title {
+  .hero__title,
+  .stage__title {
     font-size: 26px;
   }
 

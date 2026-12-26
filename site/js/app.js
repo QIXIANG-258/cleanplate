@@ -323,7 +323,8 @@
       state.scene = btn.getAttribute("data-jump-scene");
       state.engine = btn.getAttribute("data-jump-engine");
       renderStage(true, true);
-      if (stageShell) stageShell.scrollIntoView({ behavior: "smooth", block: "center" });
+      var sec = $("stageSection") || stageShell;
+      if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   });
 

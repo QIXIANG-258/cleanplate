@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CleanPlate — 专业摄影 AI 去杂物暗房 &amp; Photoshop 滤镜</title>
-  <meta name="description" content="抹去画面中的多余立牌、电杆与车辆，选区外 0 bit 改动。支持离线本地处理、三种智能修复模式与 Photoshop 非破坏性新建图层回写。">
+  <meta name="description" content="先精准贴边选区，再按画面选择三种智能修复模式，选区外 0 bit 改动。支持离线本地处理、Photoshop 非破坏性新建图层回写与在线试用。">
   <meta name="theme-color" content="#09090B">
   <link rel="canonical" href="https://cleanplate.qxtime.dev/">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -13,16 +13,16 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <meta property="og:type" content="website">
   <meta property="og:title" content="CleanPlate — 专业摄影 AI 去杂物暗房 &amp; Photoshop 滤镜">
-  <meta property="og:description" content="抹去立牌、电杆与车辆，选区外 0 bit 改动 · 16-bit 广色域无损保留 · Photoshop 原生滤镜。">
+  <meta property="og:description" content="精准贴边选区 · 三种智能修复模式 · 选区外 0 bit 改动 · Photoshop 非破坏性原生滤镜。">
   <meta property="og:url" content="https://cleanplate.qxtime.dev/">
   <meta property="og:image" content="https://cleanplate.qxtime.dev/og-cover.png">
   <meta name="twitter:card" content="summary_large_image">
   <script src="js/init.js?v=bff6dc5ddf"></script>
-  <link rel="stylesheet" href="css/style.css?v=e1823619df">
-  <script defer src="js/app.js?v=0cc356b4d2"></script>
+  <link rel="stylesheet" href="css/style.css?v=e9f61ecfc3">
+  <script defer src="js/app.js?v=014738fe9c"></script>
 </head>
 <body>
-  <a class="skip-link" href="#stage">跳到效果演示</a>
+  <a class="skip-link" href="#selection">跳到主要内容</a>
 
   <header class="topbar">
     <div class="wrap topbar__inner">
@@ -36,9 +36,9 @@
 
       <nav class="topbar__nav" aria-label="主导航">
         <div class="nav-links">
-          <a class="nav-link" href="#stage">效果</a>
-          <a class="nav-link" href="#engines">修复模式</a>
           <a class="nav-link" href="#selection">选区工具</a>
+          <a class="nav-link" href="#engines">修复模式</a>
+          <a class="nav-link" href="#stageSection">前后效果</a>
           <a class="nav-link" href="#photoshop">Photoshop</a>
         </div>
         <button id="themeToggle" class="btn-pill" type="button" aria-label="切换暗房与浅色主题">浅色</button>
@@ -48,173 +48,21 @@
   </header>
 
   <main id="top">
-    <!-- SECTION 1: Hero — Left Vertical 3-Mode Optical Scale + Full Clean Photo Stage -->
-    <section class="hero">
-      <div class="wrap wrap--hero">
-        <div class="hero__bar">
-          <h1 class="hero__title">
-            抹去<span class="hero-word-group"><button class="noun-word is-active" type="button" data-noun-scene="meadow">立牌</button><span class="word-sep" aria-hidden="true">/</span><button class="noun-word" type="button" data-noun-scene="lane">电杆</button><span class="word-sep" aria-hidden="true">/</span><button class="noun-word" type="button" data-noun-scene="viaduct">车辆</button></span>，<span class="zero-phrase">选区外 <span class="zero-bit">0 bit</span> 改动</span>
-          </h1>
-          <span class="hero__hint">左右拖动查看前后效果</span>
-        </div>
-
-        <div class="hero-stage-grid">
-          <!-- Left Vertical Optical Dial (3 Inpainting Modes) -->
-          <div id="modeScale" class="mode-scale" data-idx="0" role="radiogroup" aria-label="选择修复模式">
-            <div class="scale-stops">
-              <button class="scale-stop" type="button" role="radio" data-engine="lama" data-idx="0" aria-checked="true">
-                <span class="scale-stop__num">01</span>
-                <span class="scale-stop__name">LaMa 极速</span>
-              </button>
-              <button class="scale-stop" type="button" role="radio" data-engine="hybrid" data-idx="1" aria-checked="false">
-                <span class="scale-stop__num">02</span>
-                <span class="scale-stop__name">混合精修</span>
-              </button>
-              <button class="scale-stop" type="button" role="radio" data-engine="pure" data-idx="2" aria-checked="false">
-                <span class="scale-stop__num">03</span>
-                <span class="scale-stop__name">纯扩散</span>
-              </button>
-            </div>
-
-            <div id="scaleTrack" class="scale-track" aria-hidden="true">
-              <div class="scale-ticks">
-                <span class="tick tick--major" data-tick="0"></span>
-                <span class="tick"></span>
-                <span class="tick"></span>
-                <span class="tick"></span>
-                <span class="tick"></span>
-                <span class="tick tick--major" data-tick="1"></span>
-                <span class="tick"></span>
-                <span class="tick"></span>
-                <span class="tick"></span>
-                <span class="tick"></span>
-                <span class="tick tick--major" data-tick="2"></span>
-              </div>
-              <div class="scale-needle"></div>
-            </div>
-          </div>
-
-          <!-- Pure Before/After Optical Photo Stage (zero bottom dock) -->
-          <div id="stage" class="stage-shell">
-            <div id="wipeFrame" class="stage-view" data-mask="off">
-              <img id="afterImg" class="stage-img stage-img--after" src="assets/demos/meadow_lama.webp" alt="CleanPlate 修复后成品" width="1280" height="631">
-              <div class="stage-orig-clip">
-                <img id="origImg" class="stage-img" src="assets/demos/meadow_orig.webp" alt="未修复原始照片" width="1280" height="631">
-                <img id="maskImg" class="stage-mask" src="assets/demos/meadow_mask.png" alt="智能识别选区轮廓" width="1280" height="631">
-              </div>
-
-              <div id="aiPulseDot" class="ai-pulse-dot" aria-hidden="true"></div>
-
-              <div class="stage-top-hud">
-                <div id="phaseBadge" class="hud-badge hud-badge--amber">
-                  <span class="live-led" aria-hidden="true"></span>
-                  <span id="phaseText">修复完成 · LaMa 极速</span>
-                </div>
-                <button id="holdPeekBtn" class="hold-peek-btn" type="button" aria-label="按住查看原片">按住看原片</button>
-              </div>
-
-              <div id="wipeLine" class="scan-beam" role="slider" tabindex="0" aria-label="拖动对比原片与修复成品" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
-                <div class="scan-knob" aria-hidden="true">◀▶</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- SECTION 2: Three Inpainting Modes — Pure Visual Comparison -->
-    <section id="engines" class="band reveal" aria-label="三种修复模式">
+    <!-- STEP 01 (HERO): Smart Selection Tools — Immediate Visual Entry -->
+    <section id="selection" class="hero" aria-label="第一步：智能选区工具">
       <div class="wrap">
-        <div class="band__top">
+        <div class="band__top hero__top">
           <div>
-            <div class="band__kicker">INPAINTING MODES</div>
-            <h2 class="band__title">三种修复模式，应对不同画面</h2>
-          </div>
-          <span class="band__hint">悬停卡片查看前后扫除</span>
-        </div>
-
-        <div class="acc-row" id="accRow">
-          <article class="acc-card is-expanded" data-acc-engine="lama" data-acc-scene="viaduct" tabindex="0">
-            <div class="acc-media">
-              <img src="assets/demos/viaduct_lama.webp" alt="LaMa 极速修复效果" loading="lazy">
-              <div class="acc-orig-wrap">
-                <img src="assets/demos/viaduct_orig.webp" alt="高架原片" loading="lazy">
-              </div>
-              <div class="acc-split-line" aria-hidden="true"></div>
-            </div>
-            <div class="acc-scrim"></div>
-            <div class="acc-top">
-              <span class="acc-speed">日常默认</span>
-            </div>
-            <div class="acc-foot">
-              <div>
-                <h3 class="acc-name">LaMa 极速</h3>
-                <p class="acc-verdict">干净无脑补，建筑直线与天空极稳</p>
-              </div>
-              <button class="acc-try" type="button" data-jump-scene="viaduct" data-jump-engine="lama">在首屏对比 ↑</button>
-            </div>
-          </article>
-
-          <article class="acc-card" data-acc-engine="hybrid" data-acc-scene="meadow" tabindex="0">
-            <div class="acc-media">
-              <img src="assets/demos/meadow_hybrid.webp" alt="混合精修修复效果" loading="lazy">
-              <div class="acc-orig-wrap">
-                <img src="assets/demos/meadow_orig.webp" alt="花海原片" loading="lazy">
-              </div>
-              <div class="acc-split-line" aria-hidden="true"></div>
-            </div>
-            <div class="acc-scrim"></div>
-            <div class="acc-top">
-              <span class="acc-speed">质感推荐</span>
-            </div>
-            <div class="acc-foot">
-              <div>
-                <h3 class="acc-name">混合精修</h3>
-                <p class="acc-verdict">锁住画面结构，自然补齐草地与表面纹理</p>
-              </div>
-              <button class="acc-try" type="button" data-jump-scene="meadow" data-jump-engine="hybrid">在首屏对比 ↑</button>
-            </div>
-          </article>
-
-          <article class="acc-card" data-acc-engine="pure" data-acc-scene="lane" tabindex="0">
-            <div class="acc-media">
-              <img src="assets/demos/lane_pure.webp" alt="纯扩散重构修复效果" loading="lazy">
-              <div class="acc-orig-wrap">
-                <img src="assets/demos/lane_orig.webp" alt="林荫原片" loading="lazy">
-              </div>
-              <div class="acc-split-line" aria-hidden="true"></div>
-            </div>
-            <div class="acc-scrim"></div>
-            <div class="acc-top">
-              <span class="acc-speed">深度重构</span>
-            </div>
-            <div class="acc-foot">
-              <div>
-                <h3 class="acc-name">纯扩散重构</h3>
-                <p class="acc-verdict">面对大面积复杂遮挡，完整重建背景</p>
-              </div>
-              <button class="acc-try" type="button" data-jump-scene="lane" data-jump-engine="pure">在首屏对比 ↑</button>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- SECTION 3: Selection Tools — Visual Interactive Demo -->
-    <section id="selection" class="band reveal" aria-label="四种智能选区工具">
-      <div class="wrap">
-        <div class="band__top">
-          <div>
-            <div class="band__kicker">SELECTION TOOLS</div>
-            <h2 class="band__title">精准贴合边缘，绝不误伤主体</h2>
+            <div class="band__kicker">01 · SELECTION TOOLS</div>
+            <h1 class="hero__title">精准贴合边缘，绝不误伤主体</h1>
           </div>
           <span class="band__hint">切换右侧工具查看选区方式</span>
         </div>
 
         <div class="sel-grid">
           <div id="selStage" class="sel-stage" data-tool="sam">
-            <img src="assets/demos/meadow_orig.webp" alt="选区工具演示原片" loading="lazy">
-            <img class="sel-mask-img" src="assets/demos/meadow_mask.png" alt="智能贴边选区" loading="lazy">
+            <img src="assets/demos/meadow_orig.webp" alt="选区工具演示原片" width="1280" height="631">
+            <img class="sel-mask-img" src="assets/demos/meadow_mask.png" alt="智能贴边选区" width="1280" height="631">
             <svg class="sel-svg" viewBox="0 0 1280 631" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
               <g class="sel-anim-layer sel-anim--sam">
                 <circle class="sam-ring" cx="640" cy="300" r="22" fill="none" stroke="#FFB020" stroke-width="4"/>
@@ -268,12 +116,165 @@
       </div>
     </section>
 
-    <!-- SECTION 4: Photoshop Integration — Pure Non-Destructive Layer Demo -->
-    <section id="photoshop" class="band reveal" aria-label="Photoshop 原生滤镜">
+    <!-- STEP 02: Three Inpainting Modes — Accordion Visual Comparison -->
+    <section id="engines" class="band reveal" aria-label="第二步：三种修复模式">
       <div class="wrap">
         <div class="band__top">
           <div>
-            <div class="band__kicker">PHOTOSHOP PLUGIN</div>
+            <div class="band__kicker">02 · INPAINTING MODES</div>
+            <h2 class="band__title">三种修复模式，应对不同画面</h2>
+          </div>
+          <span class="band__hint">悬停卡片查看前后扫除</span>
+        </div>
+
+        <div class="acc-row" id="accRow">
+          <article class="acc-card is-expanded" data-acc-engine="lama" data-acc-scene="viaduct" tabindex="0">
+            <div class="acc-media">
+              <img src="assets/demos/viaduct_lama.webp" alt="LaMa 极速修复效果" loading="lazy">
+              <div class="acc-orig-wrap">
+                <img src="assets/demos/viaduct_orig.webp" alt="高架原片" loading="lazy">
+              </div>
+              <div class="acc-split-line" aria-hidden="true"></div>
+            </div>
+            <div class="acc-scrim"></div>
+            <div class="acc-top">
+              <span class="acc-speed">日常默认</span>
+            </div>
+            <div class="acc-foot">
+              <div>
+                <h3 class="acc-name">LaMa 极速</h3>
+                <p class="acc-verdict">干净无脑补，建筑直线与天空极稳</p>
+              </div>
+              <button class="acc-try" type="button" data-jump-scene="viaduct" data-jump-engine="lama">在下方细看 ↓</button>
+            </div>
+          </article>
+
+          <article class="acc-card" data-acc-engine="hybrid" data-acc-scene="meadow" tabindex="0">
+            <div class="acc-media">
+              <img src="assets/demos/meadow_hybrid.webp" alt="混合精修修复效果" loading="lazy">
+              <div class="acc-orig-wrap">
+                <img src="assets/demos/meadow_orig.webp" alt="花海原片" loading="lazy">
+              </div>
+              <div class="acc-split-line" aria-hidden="true"></div>
+            </div>
+            <div class="acc-scrim"></div>
+            <div class="acc-top">
+              <span class="acc-speed">质感推荐</span>
+            </div>
+            <div class="acc-foot">
+              <div>
+                <h3 class="acc-name">混合精修</h3>
+                <p class="acc-verdict">锁住画面结构，自然补齐草地与表面纹理</p>
+              </div>
+              <button class="acc-try" type="button" data-jump-scene="meadow" data-jump-engine="hybrid">在下方细看 ↓</button>
+            </div>
+          </article>
+
+          <article class="acc-card" data-acc-engine="pure" data-acc-scene="lane" tabindex="0">
+            <div class="acc-media">
+              <img src="assets/demos/lane_pure.webp" alt="纯扩散重构修复效果" loading="lazy">
+              <div class="acc-orig-wrap">
+                <img src="assets/demos/lane_orig.webp" alt="林荫原片" loading="lazy">
+              </div>
+              <div class="acc-split-line" aria-hidden="true"></div>
+            </div>
+            <div class="acc-scrim"></div>
+            <div class="acc-top">
+              <span class="acc-speed">深度重构</span>
+            </div>
+            <div class="acc-foot">
+              <div>
+                <h3 class="acc-name">纯扩散重构</h3>
+                <p class="acc-verdict">面对大面积复杂遮挡，完整重建背景</p>
+              </div>
+              <button class="acc-try" type="button" data-jump-scene="lane" data-jump-engine="pure">在下方细看 ↓</button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 03: Climax Interactive Before/After Showcase + Left Vertical 3-Mode Optical Scale -->
+    <section id="stageSection" class="band reveal" aria-label="第三步：前后效果交互对比">
+      <div class="wrap wrap--hero">
+        <div class="hero__bar">
+          <div>
+            <div class="band__kicker">03 · BEFORE &amp; AFTER</div>
+            <h2 class="stage__title">
+              抹去<span class="hero-word-group"><button class="noun-word is-active" type="button" data-noun-scene="meadow">立牌</button><span class="word-sep" aria-hidden="true">/</span><button class="noun-word" type="button" data-noun-scene="lane">电杆</button><span class="word-sep" aria-hidden="true">/</span><button class="noun-word" type="button" data-noun-scene="viaduct">车辆</button></span>，<span class="zero-phrase">选区外 <span class="zero-bit">0 bit</span> 改动</span>
+            </h2>
+          </div>
+          <span class="hero__hint">左侧切换模式 · 左右拖动看效果</span>
+        </div>
+
+        <div class="hero-stage-grid">
+          <div id="modeScale" class="mode-scale" data-idx="0" role="radiogroup" aria-label="选择修复模式">
+            <div class="scale-stops">
+              <button class="scale-stop" type="button" role="radio" data-engine="lama" data-idx="0" aria-checked="true">
+                <span class="scale-stop__num">01</span>
+                <span class="scale-stop__name">LaMa 极速</span>
+              </button>
+              <button class="scale-stop" type="button" role="radio" data-engine="hybrid" data-idx="1" aria-checked="false">
+                <span class="scale-stop__num">02</span>
+                <span class="scale-stop__name">混合精修</span>
+              </button>
+              <button class="scale-stop" type="button" role="radio" data-engine="pure" data-idx="2" aria-checked="false">
+                <span class="scale-stop__num">03</span>
+                <span class="scale-stop__name">纯扩散</span>
+              </button>
+            </div>
+
+            <div id="scaleTrack" class="scale-track" aria-hidden="true">
+              <div class="scale-ticks">
+                <span class="tick tick--major" data-tick="0"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick tick--major" data-tick="1"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick"></span>
+                <span class="tick tick--major" data-tick="2"></span>
+              </div>
+              <div class="scale-needle"></div>
+            </div>
+          </div>
+
+          <div id="stage" class="stage-shell">
+            <div id="wipeFrame" class="stage-view" data-mask="off">
+              <img id="afterImg" class="stage-img stage-img--after" src="assets/demos/meadow_lama.webp" alt="CleanPlate 修复后成品" width="1280" height="631">
+              <div class="stage-orig-clip">
+                <img id="origImg" class="stage-img" src="assets/demos/meadow_orig.webp" alt="未修复原始照片" width="1280" height="631">
+                <img id="maskImg" class="stage-mask" src="assets/demos/meadow_mask.png" alt="智能识别选区轮廓" width="1280" height="631">
+              </div>
+
+              <div id="aiPulseDot" class="ai-pulse-dot" aria-hidden="true"></div>
+
+              <div class="stage-top-hud">
+                <div id="phaseBadge" class="hud-badge hud-badge--amber">
+                  <span class="live-led" aria-hidden="true"></span>
+                  <span id="phaseText">修复完成 · LaMa 极速</span>
+                </div>
+                <button id="holdPeekBtn" class="hold-peek-btn" type="button" aria-label="按住查看原片">按住看原片</button>
+              </div>
+
+              <div id="wipeLine" class="scan-beam" role="slider" tabindex="0" aria-label="拖动对比原片与修复成品" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+                <div class="scan-knob" aria-hidden="true">◀▶</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 04: Photoshop Integration -->
+    <section id="photoshop" class="band reveal" aria-label="第四步：Photoshop 原生滤镜">
+      <div class="wrap">
+        <div class="band__top">
+          <div>
+            <div class="band__kicker">04 · PHOTOSHOP PLUGIN</div>
             <h2 class="band__title">接入 Photoshop，新建图层无损回写</h2>
           </div>
           <span class="band__hint">点击右侧图层对比原图</span>
@@ -343,12 +344,12 @@
       </div>
     </section>
 
-    <!-- SECTION 5: Get & Try — Clean Download & Online Trial ONLY -->
-    <section id="start" class="band reveal" aria-label="获取与体验">
+    <!-- STEP 05: Get & Try -->
+    <section id="start" class="band reveal" aria-label="第五步：下载或在线试用">
       <div class="wrap">
         <div class="band__top">
           <div>
-            <div class="band__kicker">GET CLEANPLATE</div>
+            <div class="band__kicker">05 · GET CLEANPLATE</div>
             <h2 class="band__title">下载离线版，或直接在线试用</h2>
           </div>
         </div>
