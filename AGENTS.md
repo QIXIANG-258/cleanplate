@@ -15,7 +15,8 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | https://github.com/QIXIANG-258/cleanplate（公开，MIT） |
-| 当前版本 | `v0.04` —— 以 `app/__init__.py` 的 `__version__` 为准 |
+| 产品官网 | https://cleanplate.qxtime.dev/（`site/` + `wrangler.jsonc`，Cloudflare Workers Builds 自动部署） |
+| 当前版本 | `v0.05` —— 以 `app/__init__.py` 的 `__version__` 为准 |
 | 后端 | Python 3.13 + PyTorch 2.6（CUDA 12.4）+ FastAPI（可选 `transformers` / `diffusers` / `accelerate`，**不依赖 `torchvision`**） |
 | 前端 | 原生 JS，**零依赖、零构建**（没有 npm / 没有打包步骤） |
 | 服务 | `127.0.0.1:8240`（不要改端口占用 8235，那是另一个项目） |
@@ -95,28 +96,31 @@ app/                    后端（无前端依赖，纯推理 + HTTP）
   lama.py               LaMa 权重下载（多源 + MD5 校验）+ 模型加载 + 前向推理
   select.py             第一层后端选区：MBD 显著性 + Lab GrabCut + 引导滤波、CIE Lab ΔE 魔棒
   sam2.py               第二层可选语义选区：SAM 2.1 Hiera Tiny（零 torchvision、特征缓存、纯度打分）
-  powerpaint.py         第二层可选扩散去杂物：PowerPaint-V1（惰性加载、bf16 / NaN 保护、混合与纯扩散、显存卸载）
-  ps_bridge.py          Photoshop .8bf 滤镜桥接（8/16 位、ICC 往返转换、变动掩膜输出）
-  engine.py             推理编排：设备选择、显存保护、分区大上下文、接缝色差扩散、严格向内羽化合成
+  powerpaint.py         第二层可选扩散引擎：PowerPaint-V1（惰性加载、bf16 / NaN 保护、P_ctxt 移除 + P_obj/P_shape 文本生成、显存卸载）
+  ps_bridge.py          Photoshop .8bf/.8li 滤镜桥接（8/16 位、ICC 往返转换、变动掩膜输出、新建图层元数据）
+  engine.py             推理编排：设备选择、显存保护、分区大上下文、接缝色差扩散、严格向内羽化合成、3 方案候选生成
   grain.py              颗粒再注入（默认关闭，详见下文）
   imaging.py            图像工具：归一化、5-smooth FFT 补边、线性 mask 解析、读写
-  session.py            编辑会话：原图 / 当前图 / 撤销历史（存磁盘）
+  session.py            编辑会话：原图 / 当前图 / 撤销历史 / 3 方案临时候选（存磁盘）
   server.py             FastAPI 路由 + 静态文件
 
-ps-plugin/              Photoshop 原生 .8bf 滤镜源码（C++17 + WebView2，SDK 放 gitignore 的 third_party/）
-  PiPLs.json            JSON PiPL 声明（Category=CleanPlate，支持 8/16 位 RGB 与智能滤镜）
+ps-plugin/              Photoshop 原生 .8bf/.8li 滤镜源码（C++17 + WebView2，SDK 放 gitignore 的 third_party/）
+  PiPLs.json / LayerPiPLs.json  滤镜与隐藏新建图层助手 PiPL 声明（8/16 位 RGB 与智能滤镜）
   build.ps1             MSVC x64 一键编译与安装脚本（-Install 自动装入本机 PS Plug-Ins）
-  src/                  CleanPlateFilter.cpp / BackendClient.* / WebViewModal.*
+  src/                  CleanPlateFilter.cpp / CleanPlateLayer.cpp / BackendClient.* / WebViewModal.*
 
-web/                    前端（原生 JS，没有构建步骤）
-  index.html            单页
-  app.js                主逻辑（工具切换、画 mask、AI点选、三档修复模型、撤销、保存）
+web/                    本地桌面端前端（原生 JS，没有构建步骤）
+  index.html            单页（含独立模式与 PS 停靠模式）
+  app.js                主逻辑（工具切换、画 mask、AI点选、三档修复、文本引导、3 方案候选浮条、撤销、保存）
   select.js             前端智能选区内核（3 通道彩色 Sobel + 有界 Dijkstra Livewire 套索 + 离线降级）
   style.css
 
+site/                   产品官网静态站（https://cleanplate.qxtime.dev/，配套根 wrangler.jsonc）
+colab/                  Google Colab 免费 T4 GPU 交互/批量笔记本（cleanplate_qxtime.ipynb）
+
 scripts/
-  run_all_checks.js     ★ 统一验收入口，改完代码跑这个
-  selftest.py           后端引擎、选区与 PS 桥接自检（61 项）
+  run_all_checks.js     ★ 统一验收入口，改完代码跑这个（157 项）
+  selftest.py           后端引擎、选区、PS 桥接与文本/3方案自检（68 项）
   ui_probe.js           界面主流程与三档设置（32 项）
   select_probe.js       智能选区与 AI点选（27 项）
   pick_probe.js         选片窗口与目录浏览（30 项）
@@ -139,9 +143,13 @@ POST /api/powerpaint/download                     按需后台下载 PowerPaint-
 GET  /api/fs/roots | list | thumb | preview       文件浏览器（选片界面用）
 POST /api/session/open | upload                   打开一张图（并异步预热 SAM 2.1 图像特征）
 POST /api/session/{sid}/select/box | points | wand 后端智能选区（SAM 2.1 / GrabCut / Lab 魔棒）
-POST /api/session/{sid}/inpaint                   核心：修复（method: lama / powerpaint / powerpaint_pure / cv2）
+POST /api/session/{sid}/inpaint                   核心：修复 / 文本替换 / 3 方案候选（method, prompt, shape_guided, seed, num_variants）
+GET  /api/session/{sid}/candidate/{bid}/{idx}     获取 3 方案候选题全图或缩略图（?max_side=360）
+POST /api/session/{sid}/candidate/{bid}/commit|discard  采用（仅记 1 步撤销）或放弃候选方案
 POST /api/session/{sid}/undo | redo | reset | save
 GET  /api/session/{sid}/image | original
+POST /api/ps/open | {job_id}/commit | cancel      Photoshop .8bf 桥接与显存自动归还
+POST /api/vram/release                            手动卸载 PowerPaint 释放显存
 ```
 
 ---
@@ -149,7 +157,7 @@ GET  /api/session/{sid}/image | original
 ## 测试：跑法与三个坑
 
 ```bat
-node scripts\run_all_checks.js              :: 四套全跑（150 项）
+node scripts\run_all_checks.js              :: 四套全跑（157 项）
 node scripts\run_all_checks.js --only=select  :: 只跑一套
 ```
 
@@ -240,12 +248,12 @@ node scripts/run_all_checks.js; kill %1
 局部标准差的窗口系数会随噪声空间相关性漂移，理论公式实测偏十几倍，
 会导致整个滑块失效（0.6 和 2.0 输出一模一样）。
 
-### 智能选区与可选第二层模型（v0.04）
+### 智能选区、PowerPaint 文本引导与 3 方案候选（v0.04 / v0.05）
 
 - **前端 Livewire 套索（`web/select.js`）**：3 通道彩色 Sobel + 局部有界 Dijkstra 最短路；保留 `SEL_MAX_SIDE = 900` 定义在 IIFE 之前的约束；修复/撤销/还原后必须清 `S.edgeCost`。
 - **后端纯算法选区（`app/select.py`）**：MBD + CIE Lab GrabCut + 引导滤波框选 & CIE Lab ΔE 魔棒，作为零额外模型时的主力与 SAM 2.1 的无感降级兜底。
 - **SAM 2.1（`app/sam2.py`）**：纯 OpenCV + PyTorch 实现预处理/后处理，**不要引入 `Sam2Processor`**（当前 `.venv` 无 `torchvision`）。框选必须 `multimask_output=True` + 纯度打分 + 框内钳位，低置信度（`< 0.65`）返回全零触发 GrabCut 回退；加载时同时预热 box 与 point 两个分支避免首次推理冷启动超时。
-- **PowerPaint-V1（`app/powerpaint.py`）**：通过 `StableDiffusionInpaintPipeline` 加载时显式传 `feature_extractor=None, safety_checker=None, requires_safety_checker=False`；bf16 显卡跑 `torch.bfloat16`，旧卡必须 `pipe.vae.to(torch.float32)` + `force_upcast=True` 防止 fp16 VAE 溢出 NaN。提供 `powerpaint`（LaMa 打底 + `strength=0.76`）和 `powerpaint_pure`（纯扩散 `strength=1.0, guidance=10.0`）两档，**两者仍必须走 `_composite()`，选区外 100% bit 级不变**。
+- **PowerPaint-V1（`app/powerpaint.py` & `app/engine.py`）**：通过 `StableDiffusionInpaintPipeline` 加载时显式传 `feature_extractor=None, safety_checker=None, requires_safety_checker=False`；bf16 显卡跑 `torch.bfloat16`，旧卡必须 `pipe.vae.to(torch.float32)` + `force_upcast=True` 防止 fp16 VAE 溢出 NaN。复用词表内置 30 个任务向量（`P_ctxt` 留空纯净移除 / `P_obj` 文本局部替换 / `P_shape` 贴合选区形状），`inpaint_variants()` 复用单次 LaMa 底图并串行推理（8 GB 显存峰值 ~3.0 GB），全部模式仍必须经过外环 VAE 色差对齐与 `_composite()`，**选区外 100% bit 级不变**。
 
 ---
 
@@ -385,11 +393,13 @@ git check-ignore -v --no-index samples/xxx.jpg   # 验证规则真的匹配
 ## 当前状态
 
 - `main` 与远端同步，工作区干净
-- 当前版本：`v0.04`
-- 150 项测试全绿（61 / 32 / 27 / 30）
+- 当前版本：`v0.05`
+- 157 项测试全绿（68 / 32 / 27 / 30）
+- 官网：`https://cleanplate.qxtime.dev/`（`site/`，推送 `main` 自动触发 Cloudflare Workers Builds；改 `site/` 后先跑 `fingerprint_assets.py` 与 `deploy.py gate cleanplate`）
 - 核心能力：
   - 第一层（纯算法）：MBD+Lab GrabCut 框选、CIE Lab ΔE 魔棒、彩色 Livewire 套索、大上下文分区 LaMa、5-smooth FFT 补边、接缝色差扩散、严格向内羽化
-  - 第二层（可选按需下载）：SAM 2.1 Hiera Tiny 语义点选/框选 + PowerPaint-V1 混合/纯扩散两档（与 LaMa 构成设置内三档切换）
+  - 第二层（可选按需下载）：SAM 2.1 Hiera Tiny 语义点选/框选 + PowerPaint-V1 混合/纯扩散移除、文本局部修改（`P_obj` / `P_shape`）与 3 方案即时挑选
+  - Photoshop 原生滤镜：`CleanPlate.8bf` + `CleanPlateLayer.8li`（8/16 位、ICC 往返保真、默认非破坏性新建图层、退出自动归还 PowerPaint 显存）
 - 已知遗留：
   - LaMa 权重托管方（`Sanster/models`）**没有 LICENSE 文件**，权重授权无明文。
     当前做法是所有权重均不随仓库分发、按需下载至 `models/`，并在 `NOTICE` 里逐条写明

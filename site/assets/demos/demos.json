@@ -58,5 +58,31 @@
         "pure": 0
       }
     }
+  ],
+  "text_demos": [
+    {
+      "id": "tent",
+      "scene": "meadow",
+      "prompt_zh": "把立牌换成露营帐篷",
+      "prompt_en": "cream canvas camping tent on green grass meadow, natural overcast daylight",
+      "file": "meadow_text_tent_1.webp",
+      "outside_diff_px": 0
+    },
+    {
+      "id": "bench",
+      "scene": "meadow",
+      "prompt_zh": "把立牌换成木质长椅",
+      "prompt_en": "vintage wooden park bench, natural sunlight and grass shadow",
+      "file": "meadow_text_bench_1.webp",
+      "outside_diff_px": 0
+    },
+    {
+      "id": "bicycle",
+      "scene": "meadow",
+      "prompt_zh": "把立牌换成复古单车",
+      "prompt_en": "vintage classic bicycle parked on green grass meadow, natural overcast daylight",
+      "file": "meadow_text_bicycle_1.webp",
+      "outside_diff_px": 0
+    }
   ]
 }

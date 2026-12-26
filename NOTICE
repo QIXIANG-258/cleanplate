@@ -16,9 +16,9 @@ Copyright (c) 2026 QIXIANG-258
      Copyright (c) IOPaint contributors
      Licensed under the Apache License, Version 2.0
 
-   本项目的实现是精简重写版 —— 去掉了其 Gradio / diffusers /
-   transformers 依赖，只保留了模型加载、前向推理、补边与归一化部分。
-   协议副本见 LICENSES/Apache-2.0.txt。
+   本项目的实现是精简重写版 —— 默认 LaMa 核心路径零重型框架依赖，
+   仅在用户按需启用可选的 SAM 2.1 / PowerPaint 增强模块时才使用
+   transformers / diffusers。协议副本见 LICENSES/Apache-2.0.txt。
 
 2. LaMa 模型架构与论文
    -------------------
@@ -53,9 +53,10 @@ Copyright (c) 2026 QIXIANG-258
    models/sam2.1-hiera-tiny/（~156 MB）；未下载时自动降级为纯算法选区。
    协议副本见 LICENSES/Apache-2.0.txt。
 
-5. PowerPaint-V1 扩散去杂物模型（可选）
+5. PowerPaint-V1 扩散修复与文本局部修改模型（可选）
    -------------------
-   CleanPlate 的混合精修与纯扩散去杂物模式（app/powerpaint.py）可选调用：
+   CleanPlate 的混合精修、纯扩散去杂物与文本局部替换（P_ctxt / P_obj / P_shape，
+   app/powerpaint.py）可选调用：
 
      PowerPaint: A Task is Worth One Word (ECCV 2024)
      https://github.com/open-mmlab/PowerPaint

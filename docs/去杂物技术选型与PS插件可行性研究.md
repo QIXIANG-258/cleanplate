@@ -1,7 +1,8 @@
 # 去杂物技术选型与 Photoshop 插件可行性研究
 
-> 研究对象：本地 AI 去杂物工具 **CleanPlate**（`D:\IO_paint`）
-> 整理时间：2026-09-23
+> **历史调研档案（2026-09-23）**：本文为早期技术调研记录（当时尚未落地 PS 插件与扩散精修）。目前 CleanPlate `v0.05` 已按调研结论落地 **原生 C++ Photoshop 滤镜（`ps-plugin/`，`CleanPlate.8bf` + `CleanPlateLayer.8li` 非破坏性新建图层）**、**SAM 2.1 语义选区** 与 **PowerPaint-V1 三档修复 / 文本局部修改 / 3 方案候选**；最新用法请以根目录 [README.md](../README.md) 与 [ps-plugin/README.md](../ps-plugin/README.md) 为准。
+>
+> 研究对象：本地 AI 去杂物工具 **CleanPlate**（原工作目录 `D:\IO_paint`）
 > 性质：技术调研笔记，含已验证事实、实测数据与待验证假设
 
 ---

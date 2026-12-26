@@ -6,7 +6,7 @@
 
 ![界面](samples/界面截图.png)
 
-`v0.05` · MIT 许可 · Python + PyTorch · 只监听 `127.0.0.1` · [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/QIXIANG-258/cleanplate/blob/main/colab/cleanplate_qxtime.ipynb)
+`v0.05` · MIT 许可 · Python + PyTorch · 只监听 `127.0.0.1` · [官网演示](https://cleanplate.qxtime.dev/) · [Photoshop 滤镜说明](ps-plugin/README.md) · [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/QIXIANG-258/cleanplate/blob/main/colab/cleanplate_qxtime.ipynb)
 
 > **云端免装 GPU 版**：没有 NVIDIA 独显或想临时借用 Google Colab 免费 T4 GPU？直接点上方 **Open in Colab** 打开 [`colab/cleanplate_qxtime.ipynb`](colab/cleanplate_qxtime.ipynb) —— 通过 Colab 官方内核端口代理启动完整交互涂抹画布（零隧道违规风险），并支持 Google Drive 直存与无界面批量去水印。
 
@@ -78,6 +78,9 @@ scripts\setup.bat cpu
 │ 橡 │                                                 │
 │ 皮 │                                                 │
 │    │                                                 │
+│ AI │                                                 │
+│ 点 │                                                 │
+│ 选 │                                                 │
 │ 套 │                                                 │
 │ 索 │                                                 │
 │ 框 │                                                 │
@@ -86,9 +89,9 @@ scripts\setup.bat cpu
 │ 棒 │                                                 │
 │    │                                                 │
 │ 撤 │                                                 │
-│ 销 │          ┌────────────────────────┐             │
-│ 还 │          │  对比   │  ⌘ 修复 Enter │             │  ← 底部操作条
-│ 原 │          └────────────────────────┘             │
+│ 销 │      ┌──────────────────────────────────┐       │
+│ 还 │      │ 对比 │ 3 方案 │ ⌘ 修复 Enter │       │  ← 底部操作条
+│ 原 │      └──────────────────────────────────┘       │
 │ 设 │                                                 │
 │ 保 │                                                 │
 │ 存 │                                                 │
@@ -306,11 +309,12 @@ scripts\setup.bat cpu
 ## 四、目录结构
 
 ```
-D:\IO_paint\
+cleanplate/
 ├─ start.py            统一入口：serve / download / batch / info
-├─ 启动.bat            双击启动
+├─ 启动.bat            双击启动（GBK + CRLF）
 ├─ requirements.txt
-├─ README.md
+├─ wrangler.jsonc      Cloudflare Workers 静态官网部署配置
+├─ README.md / AGENTS.md / LICENSE / NOTICE
 │
 ├─ app\                后端
 │  ├─ config.py        所有可调参数（都支持环境变量覆盖）
@@ -319,34 +323,41 @@ D:\IO_paint\
 │  ├─ lama.py          LaMa 模型封装 + 权重下载器
 │  ├─ select.py        第一层后端智能选区：MBD + CIE Lab GrabCut + 引导滤波、CIE Lab ΔE 魔棒
 │  ├─ sam2.py          第二层可选语义选区：SAM 2.1 Hiera Tiny（零 torchvision、特征缓存）
-│  ├─ powerpaint.py    第二层可选扩散去杂物：PowerPaint-V1（bf16 惰性加载、混合/纯扩散两档、显存归还）
+│  ├─ powerpaint.py    第二层可选扩散引擎：PowerPaint-V1（bf16 惰性加载、P_ctxt 去杂物 / P_obj·P_shape 文本修改、显存归还）
 │  ├─ ps_bridge.py     Photoshop .8bf 滤镜桥接：8/16 位像素交接、ICC 往返保真、变动掩膜输出
-│  ├─ engine.py        推理引擎：分区大上下文、接缝色差扩散、严格向内羽化、显存降级、三档编排
-│  ├─ session.py       编辑会话与撤销历史
+│  ├─ engine.py        推理引擎：分区大上下文、接缝色差扩散、严格向内羽化、显存降级、三档与 3 方案编排
+│  ├─ session.py       编辑会话、撤销历史与 3 方案临时候选暂存
 │  └─ server.py        FastAPI 路由
 │
-├─ ps-plugin\          Photoshop 原生 .8bf 滤镜插件源码（C++17 + Edge WebView2 模态窗，详见 ps-plugin/README.md）
-│  ├─ PiPLs.json  CleanPlate.rc  CleanPlate.def  build.ps1  README.md
-│  └─ src\             CleanPlateFilter.cpp / BackendClient.* / WebViewModal.*
+├─ ps-plugin\          Photoshop 原生 .8bf / .8li 滤镜插件源码（C++17 + Edge WebView2 模态窗，详见 ps-plugin/README.md）
+│  ├─ PiPLs.json  LayerPiPLs.json  CleanPlate.rc  CleanPlateLayer.rc  build.ps1  README.md
+│  └─ src\             CleanPlateFilter.cpp / CleanPlateLayer.cpp / BackendClient.* / WebViewModal.*
 │
-├─ web\                前端（纯静态，无需 npm）
-│  ├─ index.html  style.css  app.js  select.js（彩色 Livewire 最短路 + 降级内核）  favicon.svg
+├─ web\                本地桌面端前端（纯静态，无需 npm）
+│  └─ index.html  style.css  app.js  select.js（彩色 Livewire 最短路 + 降级内核）  favicon.svg
+│
+├─ site\               产品展示官网（https://cleanplate.qxtime.dev/，Cloudflare Workers 自动部署）
+│  └─ index.html  404.html  _headers  css/  js/  assets/demos/
+│
+├─ colab\              Google Colab 免费 T4 GPU 在线试用笔记本
+│  └─ cleanplate_qxtime.ipynb
 │
 ├─ scripts\
 │  ├─ setup.bat        一键装依赖
 │  ├─ run.bat          一键启动
-│  ├─ selftest.py      自检：验证链路逻辑（选区外 1px 外也 bit 级不变、接缝色差、GrabCut/Lab/SAM2 精度等）
-│  ├─ ui_probe.js      主界面验收探针：涂抹→修复→三档设置→颗粒滑块→撤销→保存
-│  ├─ pick_probe.js    选片界面验收探针：缩略图网格、大图预览联动、键盘导航、双击打开
-│  ├─ select_probe.js  智能选区验收探针：AI点选 / 彩色套索 / 框选收缩 / Lab 魔棒容差
-│  └─ run_all_checks.js 一次跑完上面四套；任何一套挂了整体返回非 0
+│  ├─ selftest.py      自检：验证引擎、选区、PS 桥接、文本引导与 3 方案暂存（68 项）
+│  ├─ ui_probe.js      主界面验收探针：涂抹→修复→三档设置→颗粒滑块→撤销→保存（32 项）
+│  ├─ pick_probe.js    选片界面验收探针：缩略图网格、大图预览联动、键盘导航、双击打开（30 项）
+│  ├─ select_probe.js  智能选区验收探针：AI点选 / 彩色套索 / 框选收缩 / Lab 魔棒容差（27 项）
+│  └─ run_all_checks.js 一次跑完上面四套（共 157 项）；任何一套挂了整体返回非 0
 │
+├─ docs\               技术选型与画质诊断实测档案
 ├─ .vscode\            F5 调试配置
 ├─ models\             模型权重缓存（big-lama.pt、可选 sam2.1-hiera-tiny/、powerpaint-v1/，已 gitignore）
-├─ output\             默认输出目录
-├─ samples\            放测试图
-├─ .cache\             缩略图缓存（可随时删，会自动重建）
-└─ .session\           编辑会话临时数据，退出即清
+├─ output\             默认输出目录（gitignore）
+├─ samples\            合成测试图与界面截图
+├─ .cache\             缩略图缓存（可随时删，会自动重建，gitignore）
+└─ .session\           编辑会话临时数据，退出即清（gitignore）
 ```
 
 ---
@@ -371,7 +382,7 @@ node scripts\run_all_checks.js --only=select
 
 | 套件 | 项数 | 验证什么 | 需要服务 |
 |---|---|---|---|
-| `selftest.py` | 61 | mask 解析、**向内羽化 1px 外仍 bit 级不变**、接缝色差扩散、5-smooth FFT 补边、分区合并、GrabCut/Lab/SAM2 精度、PS .8bf 桥接变动掩膜守恒、会话撤销/长历史/保存、批量 CLI | 否 |
+| `selftest.py` | 68 | mask 解析、**向内羽化 1px 外仍 bit 级不变**、接缝色差扩散、5-smooth FFT 补边、分区合并、GrabCut/Lab/SAM2 精度、PS .8bf 桥接变动掩膜守恒、PowerPaint 文本引导与 3 方案暂存、会话撤销/长历史/保存、批量 CLI | 否 |
 | `ui_probe.js` | 32 | 涂抹 → 修复 → 三档修复模型下拉框 → 颗粒滑块端到端 → 撤销 → 重做 → 保存 | 是 |
 | `select_probe.js` | 27 | AI点选工具与快捷键、彩色 Livewire 套索闭合、框选收缩比例、Lab 魔棒容差单调性 | 是 |
 | `pick_probe.js` | 30 | 选片窗口：缩略图加载、单击固定选中不因悬停漂移、「打开这张」按钮、目录跳转/地址栏、键盘导航、双击打开 | 是 |
@@ -415,22 +426,15 @@ mask   = 二值化后的 0/1 张量                     # [1, 1, H, W]
 
 ### 智能选区怎么找边
 
-三种交互共用一张**边缘代价图**（`web/select.js`）：
+智能选区分为两层协同（本地零网络）：
 
-1. 把照片缩到长边 900（肉眼几乎没差别，速度快几十倍），转灰度
-2. 轻微模糊压掉噪点造成的假边缘，然后跑 **Sobel** 算子算梯度
-3. 梯度归一化后**取反**，得到每个像素的「代价」—— 边缘处接近 0，平坦处接近 1
-   （加了个 0.02 的下限，否则寻路会在噪声上乱窜）
-
-在这张图上：
-
-- **套索**在半径内找 `边缘强度 − 距离衰减` 最大的点吸过去。
-  衰减保证近处优先，不然会跳到远处无关的边缘上
-- **粗框收缩**从框中心做区域生长，撞到「明显比周围更边缘」的像素就停
-- **魔棒**不比边缘，比**颜色**：从种子点向四邻域扩，灰度差超过容差的就停
-
-取反时用了开方而不是线性，是为了让**中等强度的边缘也能被吸住**，
-而不只是最强的那几条 —— 否则在边缘柔和的人像上会几乎吸不动。
+1. **AI 语义分割（`app/sam2.py`，可选 ~156 MB）**：
+   - 使用 **SAM 2.1 Hiera Tiny**（纯 PyTorch + OpenCV 实现，零 `torchvision` 依赖），载入图片时后台缓存图像特征，每次点选/框选推理仅 ~20 ms；
+   - **AI点选（`S`）**支持正点选区、`Alt+点` 排除误选区与 `Shift+点` 另选物体；**框选（`K`）**优先走 SAM 2.1 多候选纯度打分与框内硬钳位，低置信度自动回退纯算法。
+2. **第一层纯算法内核（`web/select.js` + `app/select.py`，零模型即刻可用）**：
+   - **磁性套索（`L`）**：在前端 3 通道彩色 Sobel 边缘代价图上跑**局部有界 Dijkstra Livewire 最短路**，自动沿真实色边吸附闭合；
+   - **粗框收缩（`K` 回退）**：后端 **MBD 边界显著性 + CIE Lab GrabCut + 引导滤波**边缘精修，自动贴合框内物体轮廓；
+   - **魔棒（`W`）**：后端在 **CIE Lab 感知色空间**按色差 $\Delta E$ 做连通域生长，能准确分离等亮度异色区域。
 
 
 ---
@@ -455,16 +459,16 @@ mask   = 二值化后的 0/1 张量                     # [1, 1, H, W]
 多半是 **杀毒软件的实时防护** 在逐个扫描解压出来的文件。PyTorch 那个包解压后有 4~5 GB、
 上万个文件，实时扫描会把它拖到爬行，偶尔还会锁住文件导致安装直接失败。
 
-给项目目录加个白名单就好（**需要管理员权限**，在 PowerShell 里跑）：
+给项目目录加个白名单就好（**需要管理员权限**，在 PowerShell 里把路径换成你本机的 CleanPlate 目录）：
 
 ```powershell
-Add-MpPreference -ExclusionPath "D:\IO_paint"
+Add-MpPreference -ExclusionPath "D:\cleanplate"
 ```
 
 装完想撤销：
 
 ```powershell
-Remove-MpPreference -ExclusionPath "D:\IO_paint"
+Remove-MpPreference -ExclusionPath "D:\cleanplate"
 ```
 
 （用的是 Windows Defender 的话就是上面这两条；装了别的杀软就找它自己的「信任目录/排除项」设置。）
