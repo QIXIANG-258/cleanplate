@@ -18,8 +18,8 @@
   <meta property="og:image" content="https://cleanplate.qxtime.dev/og-cover.png">
   <meta name="twitter:card" content="summary_large_image">
   <script src="js/init.js?v=bff6dc5ddf"></script>
-  <link rel="stylesheet" href="css/style.css?v=3fe183abb0">
-  <script defer src="js/app.js?v=bbd191ecd0"></script>
+  <link rel="stylesheet" href="css/style.css?v=d36241e3c6">
+  <script defer src="js/app.js?v=c1461665c5"></script>
 </head>
 <body>
   <a class="skip-link" href="#selection">跳到主要内容</a>
@@ -270,153 +270,80 @@
       </div>
     </section>
 
-    <!-- STEP 04: Interactive Text-Guided Inpainting Studio (Select -> Type -> Workspace) -->
-    <section id="textEdit" class="band reveal" aria-label="第四步：文本局部修改演示">
+    <!-- STEP 04: Auto-Playing Cinema Animation (Original -> Trace -> Type -> Click -> Right-to-Left Scan -> Tent) -->
+    <section id="textEdit" class="band reveal" aria-label="第四步：文本局部替换动画演示">
       <div class="wrap">
         <div class="band__top">
           <div>
             <div class="band__kicker">04 · TEXT-GUIDED EDIT</div>
             <h2 class="band__title">圈选区域，输一句话局部替换</h2>
           </div>
-          <span class="band__hint">点击或框选立牌 · 输词转入工作区</span>
+          <span class="band__hint">全自动演示 · 选区外 0 bit 改动</span>
         </div>
 
-        <div id="txStudio" class="tx-studio" data-phase="compose" data-selected="false">
-          <div class="tx-bar">
-            <div class="tx-steps" aria-label="演示流程步骤">
-              <span id="txStep1" class="tx-step is-current"><span class="tx-step__num">1</span>圈选区域</span>
-              <span class="tx-step__arrow" aria-hidden="true">→</span>
-              <span id="txStep2" class="tx-step"><span class="tx-step__num">2</span>输入文本</span>
-              <span class="tx-step__arrow" aria-hidden="true">→</span>
-              <span id="txStep3" class="tx-step"><span class="tx-step__num">3</span>工作区对比</span>
-            </div>
-            <div class="tx-bar__right">
-              <span id="txBarMeta" class="mono tx-bar__meta">选区外 0 bit 改动</span>
-              <button id="txBackBtn" class="btn-pill" type="button" hidden>← 重新选区改词</button>
-            </div>
-          </div>
+        <div id="txCinema" class="tx-cinema" data-stage="orig">
+          <div id="txCinemaFrame" class="txc-frame">
+            <!-- Base Original Photo -->
+            <img class="txc-img txc-img--orig" src="assets/demos/meadow_orig.webp" alt="草地立牌原始照片" width="1280" height="631" loading="lazy">
 
-          <!-- View A: Select Region & Type Prompt -->
-          <div id="txComposeView" class="tx-compose">
-            <div id="txCanvas" class="tx-canvas" tabindex="0" role="application" aria-label="在照片上点击或拖拽框选中央立牌">
-              <img class="tx-canvas__orig" src="assets/demos/meadow_orig.webp" alt="文本局部修改演示原片" width="1280" height="631" loading="lazy">
-              <img id="txMaskImg" class="tx-canvas__mask" src="assets/demos/meadow_mask.png" alt="立牌贴边选区" width="1280" height="631" loading="lazy">
-
-              <div id="txTargetGuide" class="tx-target-guide" aria-hidden="true">
-                <span class="tx-target-ring"></span>
-                <span class="tx-target-dot"></span>
-                <span class="tx-target-tip">点击或框选立牌</span>
-              </div>
-
-              <div id="txDragBox" class="tx-drag-box" aria-hidden="true"></div>
-              <div id="txRipple" class="tx-ripple" aria-hidden="true"></div>
-
-              <div id="txScanOverlay" class="tx-scan-overlay" aria-hidden="true">
-                <div class="tx-scan-line"></div>
-                <div class="tx-scan-pill">
-                  <span class="live-led"></span>
-                  <span id="txScanText">正在局部生成 3 套候选方案…</span>
-                </div>
-              </div>
-
-              <div class="tx-canvas-hud">
-                <span id="txSelBadge" class="hud-badge">未选区 · 点击或框选立牌</span>
-              </div>
+            <!-- Selection Layer (clipped away right-to-left as scan beam sweeps) -->
+            <div id="txcSelWrap" class="txc-sel-wrap">
+              <img id="txcMaskImg" class="txc-img txc-mask" src="assets/demos/meadow_mask.png" alt="" width="1280" height="631" loading="lazy" aria-hidden="true">
+              <svg class="txc-svg" viewBox="0 0 1280 631" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                <path id="txcTracePath" class="txc-trace" d="M554 236 L724 236 L726 368 L729 438 L717 438 L715 368 L562 368 L560 438 L548 438 L552 368 Z" fill="none" stroke="#FFB020" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
             </div>
 
-            <div class="tx-panel">
-              <div class="tx-panel__top">
-                <div class="tx-field-block">
-                  <div class="tx-field-head">
-                    <span class="tx-label">① 目标区域</span>
-                    <button id="txQuickSelectBtn" class="tx-inline-btn" type="button">一键选中立牌</button>
-                  </div>
-                  <div id="txSelCard" class="tx-sel-card">
-                    <span class="tx-sel-dot" aria-hidden="true"></span>
-                    <span id="txSelCardText">在左侧照片中点击或拖拽框选中央立牌</span>
-                  </div>
-                </div>
-
-                <div class="tx-field-block">
-                  <div class="tx-field-head">
-                    <label class="tx-label" for="txPromptInput">② 替换描述</label>
-                    <span class="mono tx-mode-tag">PowerPaint · P_obj</span>
-                  </div>
-                  <div class="tx-input-wrap">
-                    <input id="txPromptInput" class="tx-input" type="text" maxlength="80" autocomplete="off" spellcheck="false" value="把立牌换成木质长椅" placeholder="输入想替换的物体，如：木质长椅、露营帐篷、复古单车">
-                  </div>
-                  <div class="tx-chips" role="group" aria-label="实拍演示提示词">
-                    <button class="tx-chip is-active" type="button" data-tx-preset="bench">木质长椅</button>
-                    <button class="tx-chip" type="button" data-tx-preset="tent">露营帐篷</button>
-                    <button class="tx-chip" type="button" data-tx-preset="bicycle">复古单车</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="tx-panel__foot">
-                <button id="txLaunchBtn" class="btn-amber tx-launch" type="button">
-                  <span>生成并转入工作区</span>
-                  <span aria-hidden="true">→</span>
-                </button>
-                <p class="tx-footnote">一次输出 3 套候选，支持 1/2/3 键瞬切对比</p>
-              </div>
+            <!-- Generated Result Photo (revealed right-to-left behind optical scan beam) -->
+            <div id="txcAfterWrap" class="txc-after-wrap">
+              <img id="txcAfterImg" class="txc-img txc-img--after" src="assets/demos/meadow_text_tent_1.webp" alt="局部文本替换后的露营帐篷效果" width="1280" height="631" loading="lazy">
             </div>
-          </div>
 
-          <!-- View B: Darkroom Workspace (Before/After Wipe + 3-Variant Picker) -->
-          <div id="txWorkspaceView" class="tx-workspace" hidden>
-            <div id="txWorkFrame" class="tx-work-frame">
-              <img id="txAfterImg" class="stage-img stage-img--after" src="assets/demos/meadow_text_bench_1.webp" alt="文本局部替换后的工作区效果" width="1280" height="631" loading="lazy">
-              <div class="tx-work-orig-clip">
-                <img class="stage-img" src="assets/demos/meadow_orig.webp" alt="替换前的原始照片" width="1280" height="631" loading="lazy">
+            <!-- Cross-fade Veil for Seamless Loop Reset -->
+            <div id="txcResetVeil" class="txc-reset-veil" aria-hidden="true"></div>
+
+            <!-- Glowing Right-to-Left Optical Scan Beam -->
+            <div id="txcBeam" class="txc-beam" aria-hidden="true"></div>
+
+            <!-- Top-Left Minimal Live Phase Pill -->
+            <div class="txc-hud">
+              <span id="txcPhasePill" class="hud-badge hud-badge--amber">
+                <span class="live-led" aria-hidden="true"></span>
+                <span id="txcPhaseText">原始画面</span>
+              </span>
+              <span id="txcReelDots" class="txc-reel-dots" aria-hidden="true">
+                <span class="txc-dot is-active"></span>
+                <span class="txc-dot"></span>
+                <span class="txc-dot"></span>
+              </span>
+            </div>
+
+            <!-- Floating Prompt Card (auto-appears, types prompt, cursor clicks bottom-right button, then fades back to canvas) -->
+            <div id="txcPromptCard" class="txc-prompt-card" aria-hidden="true">
+              <div class="txc-prompt-field">
+                <span class="txc-spark" aria-hidden="true">✦</span>
+                <span id="txcTypedText" class="txc-typed"></span><span id="txcCaret" class="txc-caret"></span>
               </div>
-
-              <div class="stage-top-hud">
-                <div class="hud-badge hud-badge--amber">
-                  <span class="live-led" aria-hidden="true"></span>
-                  <span id="txWorkBadge">文本方案 1 · 木质长椅</span>
-                </div>
-                <button id="txHoldPeekBtn" class="hold-peek-btn" type="button" aria-label="按住查看替换前原片">按住看原片</button>
-              </div>
-
-              <div id="txWipeLine" class="scan-beam" role="slider" tabindex="0" aria-label="拖动对比文本替换前后效果" aria-valuemin="0" aria-valuemax="100" aria-valuenow="14">
-                <div class="scan-knob" aria-hidden="true">◀▶</div>
+              <div class="txc-prompt-foot">
+                <span class="mono txc-prompt-tag">文本局部替换</span>
+                <span id="txcGenBtn" class="txc-gen-btn">
+                  <span class="txc-gen-dot" aria-hidden="true"></span>
+                  <span id="txcGenBtnText">生成替换物件</span>
+                  <span id="txcClickRing" class="txc-click-ring" aria-hidden="true"></span>
+                </span>
               </div>
             </div>
 
-            <div class="tx-dock">
-              <div class="tx-variants" role="radiogroup" aria-label="切换 3 套候选方案">
-                <button class="tx-var-card is-active" type="button" role="radio" aria-checked="true" data-tx-var="0">
-                  <span class="tx-var-thumb-wrap">
-                    <img id="txThumb0" src="assets/demos/meadow_text_bench_1.webp" alt="候选方案 1" loading="lazy">
-                    <span class="tx-var-num">1</span>
-                  </span>
-                  <span class="tx-var-lbl">方案 1</span>
-                </button>
-                <button class="tx-var-card" type="button" role="radio" aria-checked="false" data-tx-var="1">
-                  <span class="tx-var-thumb-wrap">
-                    <img id="txThumb1" src="assets/demos/meadow_text_bench_2.webp" alt="候选方案 2" loading="lazy">
-                    <span class="tx-var-num">2</span>
-                  </span>
-                  <span class="tx-var-lbl">方案 2</span>
-                </button>
-                <button class="tx-var-card" type="button" role="radio" aria-checked="false" data-tx-var="2">
-                  <span class="tx-var-thumb-wrap">
-                    <img id="txThumb2" src="assets/demos/meadow_text_bench_3.webp" alt="候选方案 3" loading="lazy">
-                    <span class="tx-var-num">3</span>
-                  </span>
-                  <span class="tx-var-lbl">方案 3</span>
-                </button>
-              </div>
+            <!-- Animated Vector Pointer Cursor -->
+            <div id="txcCursor" class="txc-cursor" aria-hidden="true">
+              <svg viewBox="0 0 28 28" width="28" height="28">
+                <path d="M5.5 3.5 L22 14.5 L14.4 16.2 L10.8 23.5 Z" fill="#FFFFFF" stroke="#09090B" stroke-width="2" stroke-linejoin="round"/>
+              </svg>
+            </div>
 
-              <div class="tx-dock-right">
-                <div class="tx-dock-presets" role="group" aria-label="工作区内快速切换文本">
-                  <button class="tx-chip is-active" type="button" data-tx-switch="bench">木质长椅</button>
-                  <button class="tx-chip" type="button" data-tx-switch="tent">露营帐篷</button>
-                  <button class="tx-chip" type="button" data-tx-switch="bicycle">复古单车</button>
-                </div>
-                <span id="txMatchHint" class="tx-match-hint" hidden></span>
-              </div>
+            <!-- Subtle Bottom Cinema Progress Hairline -->
+            <div class="txc-progress" aria-hidden="true">
+              <span id="txcProgressBar" class="txc-progress__bar"></span>
             </div>
           </div>
         </div>

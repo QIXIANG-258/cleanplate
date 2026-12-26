@@ -340,465 +340,290 @@
     });
   });
 
-  /* ── Interactive Text-Guided Edit Studio (Select -> Prompt -> Workspace) ── */
-  (function initTextStudio() {
-    var studio = $("txStudio");
-    if (!studio) return;
+  /* ── Hands-Free 6-Beat Optical Motion Reel (Orig -> Trace -> Type -> Click -> R2L Scan -> Result) ── */
+  (function initTextCinema() {
+    var cinema = $("txCinema");
+    var frame = $("txCinemaFrame");
+    if (!cinema || !frame) return;
 
-    var TX_PRESETS = {
-      bench: {
-        key: "bench",
-        label: "木质长椅",
-        prompt: "把立牌换成木质长椅",
-        en: "vintage wooden park bench",
-        keywords: ["长椅", "木椅", "椅子", "椅", "凳", "bench", "chair", "seat", "wood"],
-        files: [
-          "assets/demos/meadow_text_bench_1.webp",
-          "assets/demos/meadow_text_bench_2.webp",
-          "assets/demos/meadow_text_bench_3.webp"
-        ]
-      },
-      tent: {
-        key: "tent",
-        label: "露营帐篷",
-        prompt: "把立牌换成露营帐篷",
-        en: "cream canvas camping tent",
-        keywords: ["帐篷", "露营", "营地", "野营", "tent", "camp", "glamping"],
-        files: [
-          "assets/demos/meadow_text_tent_1.webp",
-          "assets/demos/meadow_text_tent_2.webp",
-          "assets/demos/meadow_text_tent_3.webp"
-        ]
-      },
-      bicycle: {
-        key: "bicycle",
-        label: "复古单车",
-        prompt: "把立牌换成复古单车",
-        en: "vintage classic bicycle",
-        keywords: ["单车", "自行车", "脚踏车", "车", "bike", "bicycle", "cycle"],
-        files: [
-          "assets/demos/meadow_text_bicycle_1.webp",
-          "assets/demos/meadow_text_bicycle_2.webp",
-          "assets/demos/meadow_text_bicycle_3.webp"
-        ]
-      }
-    };
+    var REELS = [
+      { prompt: "把立牌换成露营帐篷", label: "露营帐篷", src: "assets/demos/meadow_text_tent_1.webp" },
+      { prompt: "把立牌换成木质长椅", label: "木质长椅", src: "assets/demos/meadow_text_bench_1.webp" },
+      { prompt: "把立牌换成复古单车", label: "复古单车", src: "assets/demos/meadow_text_bicycle_1.webp" }
+    ];
 
-    var composeView = $("txComposeView");
-    var workspaceView = $("txWorkspaceView");
-    var canvas = $("txCanvas");
-    var dragBox = $("txDragBox");
-    var ripple = $("txRipple");
-    var selBadge = $("txSelBadge");
-    var selCardText = $("txSelCardText");
-    var quickSelBtn = $("txQuickSelectBtn");
-    var promptInput = $("txPromptInput");
-    var launchBtn = $("txLaunchBtn");
-    var backBtn = $("txBackBtn");
-    var barMeta = $("txBarMeta");
-    var scanText = $("txScanText");
+    var selWrap = $("txcSelWrap");
+    var maskImgEl = $("txcMaskImg");
+    var tracePath = $("txcTracePath");
+    var afterWrap = $("txcAfterWrap");
+    var afterImgEl = $("txcAfterImg");
+    var resetVeil = $("txcResetVeil");
+    var beam = $("txcBeam");
+    var phaseTextEl = $("txcPhaseText");
+    var promptCard = $("txcPromptCard");
+    var typedEl = $("txcTypedText");
+    var caretEl = $("txcCaret");
+    var genBtn = $("txcGenBtn");
+    var genBtnText = $("txcGenBtnText");
+    var clickRing = $("txcClickRing");
+    var cursorEl = $("txcCursor");
+    var progressBar = $("txcProgressBar");
+    var reelDots = document.querySelectorAll("#txcReelDots .txc-dot");
 
-    var workFrame = $("txWorkFrame");
-    var afterImgEl = $("txAfterImg");
-    var workBadge = $("txWorkBadge");
-    var workWipeLine = $("txWipeLine");
-    var holdPeek = $("txHoldPeekBtn");
-    var matchHint = $("txMatchHint");
-    var thumbEls = [$("txThumb0"), $("txThumb1"), $("txThumb2")];
-    var stepEls = [$("txStep1"), $("txStep2"), $("txStep3")];
-
-    var tx = {
-      phase: "compose",
-      selected: false,
-      preset: "bench",
-      variant: 0,
-      customMatched: false,
-      wipe: 14,
-      targetWipe: 14,
-      draggingWipe: false,
-      typeTimer: null,
-      sweepRaf: null
-    };
-
-    function syncSteps() {
-      var inWork = tx.phase === "workspace";
-      stepEls[0].classList.toggle("is-done", tx.selected || inWork);
-      stepEls[0].classList.toggle("is-current", !tx.selected && !inWork);
-
-      stepEls[1].classList.toggle("is-done", inWork);
-      stepEls[1].classList.toggle("is-current", tx.selected && !inWork);
-
-      stepEls[2].classList.toggle("is-current", inWork);
-      stepEls[2].classList.remove("is-done");
+    var pathLen = tracePath ? tracePath.getTotalLength() : 780;
+    if (tracePath) {
+      tracePath.style.strokeDasharray = String(pathLen);
+      tracePath.style.strokeDashoffset = String(pathLen);
     }
 
-    function setSelected(on, rxPct, ryPct) {
-      tx.selected = !!on;
-      studio.setAttribute("data-selected", tx.selected ? "true" : "false");
-      if (tx.selected) {
-        selBadge.textContent = "✓ 已贴边锁定立牌 · 3.15% 画面";
-        selBadge.classList.add("hud-badge--amber");
-        selCardText.textContent = "已锁定中央立牌选区，选区外保持 0 bit 不变";
-        quickSelBtn.textContent = "重新选区";
-        if (typeof rxPct === "number" && typeof ryPct === "number") {
-          ripple.style.setProperty("--rx", rxPct.toFixed(1) + "%");
-          ripple.style.setProperty("--ry", ryPct.toFixed(1) + "%");
-          ripple.classList.remove("is-popping");
-          void ripple.offsetWidth;
-          ripple.classList.add("is-popping");
-        }
-      } else {
-        selBadge.textContent = "未选区 · 点击或框选立牌";
-        selBadge.classList.remove("hud-badge--amber");
-        selCardText.textContent = "在左侧照片中点击或拖拽框选中央立牌";
-        quickSelBtn.textContent = "一键选中立牌";
-      }
-      syncSteps();
+    var CYCLE_MS = 11200;
+    var reelIdx = 0;
+    var cycleStart = performance.now();
+    var inView = true;
+    var lastClickedCycle = -1;
+    var cycleCount = 0;
+
+    function lerp(a, b, t) {
+      return a + (b - a) * t;
     }
 
-    function preloadPreset(key) {
-      var p = TX_PRESETS[key];
-      if (!p) return;
-      p.files.forEach(function (src) {
-        var im = new Image();
-        im.src = src;
-      });
+    function clamp01(v) {
+      return v < 0 ? 0 : (v > 1 ? 1 : v);
     }
 
-    function syncPresetChips() {
-      document.querySelectorAll("[data-tx-preset]").forEach(function (btn) {
-        btn.classList.toggle("is-active", btn.getAttribute("data-tx-preset") === tx.preset);
-      });
-      document.querySelectorAll("[data-tx-switch]").forEach(function (btn) {
-        btn.classList.toggle("is-active", btn.getAttribute("data-tx-switch") === tx.preset);
-      });
+    // Map SVG viewBox (1280x631, preserveAspectRatio="xMidYMid slice") -> pixel coords inside frame
+    function svgToFramePx(sx, sy) {
+      var fw = frame.clientWidth || 1280;
+      var fh = frame.clientHeight || 631;
+      var scale = Math.max(fw / 1280, fh / 631);
+      var ox = (fw - 1280 * scale) / 2;
+      var oy = (fh - 631 * scale) / 2;
+      return { x: ox + sx * scale, y: oy + sy * scale };
     }
 
-    function typeIntoPrompt(text) {
-      if (tx.typeTimer) {
-        clearInterval(tx.typeTimer);
-        tx.typeTimer = null;
-      }
-      if (prefersReduced) {
-        promptInput.value = text;
-        return;
-      }
-      promptInput.value = "";
-      var i = 0;
-      tx.typeTimer = setInterval(function () {
-        i += 1;
-        promptInput.value = text.slice(0, i);
-        if (i >= text.length) {
-          clearInterval(tx.typeTimer);
-          tx.typeTimer = null;
-        }
-      }, 28);
-    }
-
-    function resolvePromptPreset(rawText) {
-      var clean = String(rawText || "").trim();
-      var low = clean.toLowerCase();
-      if (!clean) {
-        return { key: tx.preset, customNote: "" };
-      }
-      var keys = Object.keys(TX_PRESETS);
-      for (var i = 0; i < keys.length; i++) {
-        var p = TX_PRESETS[keys[i]];
-        if (clean === p.prompt || clean === p.label) {
-          return { key: p.key, customNote: "" };
-        }
-        for (var j = 0; j < p.keywords.length; j++) {
-          if (low.indexOf(p.keywords[j]) !== -1) {
-            return { key: p.key, customNote: "" };
-          }
-        }
+    function getElPointInFrame(el, rx, ry, fallbackX, fallbackY) {
+      var fr = frame.getBoundingClientRect();
+      var er = el ? el.getBoundingClientRect() : null;
+      if (!er || fr.width <= 0 || er.width <= 0) {
+        return { x: (frame.clientWidth || 1000) * fallbackX, y: (frame.clientHeight || 500) * fallbackY };
       }
       return {
-        key: tx.preset,
-        customNote: "演示匹配「" + TX_PRESETS[tx.preset].label + "」实拍预设 · 桌面版支持任意文本自由生成"
+        x: (er.left - fr.left) + er.width * rx,
+        y: (er.top - fr.top) + er.height * ry
       };
     }
 
-    function setWorkWipe(pct) {
-      var v = Math.max(2, Math.min(98, pct));
-      tx.wipe = v;
-      workFrame.style.setProperty("--wipe", v.toFixed(2) + "%");
-      workWipeLine.setAttribute("aria-valuenow", String(Math.round(v)));
+    var promptFieldEl = promptCard ? promptCard.querySelector(".txc-prompt-field") : null;
+
+    function setCursorPx(x, y, visible, pressing) {
+      cursorEl.style.transform = "translate3d(" + x.toFixed(1) + "px, " + y.toFixed(1) + "px, 0)";
+      cursorEl.classList.toggle("is-visible", !!visible);
+      cursorEl.classList.toggle("is-pressing", !!pressing);
     }
 
-    function animateWorkSweep(fromPct, toPct, durationMs) {
-      if (tx.sweepRaf) {
-        cancelAnimationFrame(tx.sweepRaf);
-        tx.sweepRaf = null;
-      }
-      if (prefersReduced) {
-        setWorkWipe(toPct);
-        return;
-      }
-      setWorkWipe(fromPct);
-      var t0 = performance.now();
-      function step(now) {
-        if (tx.draggingWipe) return;
-        var u = Math.min(1, (now - t0) / durationMs);
-        var e = easeInOutCubic(u);
-        setWorkWipe(fromPct + (toPct - fromPct) * e);
-        if (u < 1) {
-          tx.sweepRaf = requestAnimationFrame(step);
-        } else {
-          tx.sweepRaf = null;
+    function setReel(idx) {
+      reelIdx = idx % REELS.length;
+      afterImgEl.src = REELS[reelIdx].src;
+      reelDots.forEach(function (d, i) {
+        d.classList.toggle("is-active", i === reelIdx);
+      });
+      // Gently preload next reel
+      var nextIm = new Image();
+      nextIm.src = REELS[(reelIdx + 1) % REELS.length].src;
+    }
+
+    function renderAt(ms) {
+      var reel = REELS[reelIdx];
+      var fw = frame.clientWidth || 1280;
+      var fh = frame.clientHeight || 631;
+      progressBar.style.width = ((ms / CYCLE_MS) * 100).toFixed(2) + "%";
+
+      // Defaults reset per frame
+      var traceDraw = 0;       // 0..1 of outline drawn
+      var showMask = false;
+      var cardOpen = false;
+      var typedChars = 0;
+      var caretOn = false;
+      var btnHover = false;
+      var btnClicked = false;
+      var btnBusy = false;
+      var btnLabel = "生成替换物件";
+      var scanRightPct = 100;  // 100 = hidden (orig only), 0 = fully revealed (after only)
+      var beamOpacity = 0;
+      var veilOpacity = 0;
+      var curVis = false;
+      var curPress = false;
+      var curPos = { x: fw * 0.72, y: fh * 0.74 };
+
+      var startPt = svgToFramePx(554, 236);
+      var restAfterTrace = svgToFramePx(585, 295);
+      var fieldRest = getElPointInFrame(promptFieldEl, 0.34, 0.56, 0.44, 0.78);
+      var btnPt = getElPointInFrame(genBtn, 0.52, 0.52, 0.62, 0.85);
+
+      if (ms < 950) {
+        // Beat 1: Original photo + cursor glides toward billboard top-left
+        phaseTextEl.textContent = "原始画面";
+        var u1 = easeInOutCubic(clamp01((ms - 250) / 700));
+        curVis = ms > 220;
+        curPos = {
+          x: lerp(fw * 0.72, startPt.x, u1),
+          y: lerp(fh * 0.72, startPt.y, u1)
+        };
+      } else if (ms < 2950) {
+        // Beat 2: Cursor traces billboard outline along exact SVG path -> mask locks in
+        phaseTextEl.textContent = "勾画目标选区";
+        var u2 = clamp01((ms - 950) / 1650);
+        traceDraw = easeInOutCubic(u2);
+        var ptSvg = tracePath.getPointAtLength(pathLen * traceDraw);
+        curPos = svgToFramePx(ptSvg.x, ptSvg.y);
+        curVis = true;
+        curPress = u2 < 0.98;
+        if (ms >= 2550) {
+          showMask = true;
+          phaseTextEl.textContent = "已锁定立牌选区";
         }
-      }
-      tx.sweepRaf = requestAnimationFrame(step);
-    }
-
-    function renderWorkspace(variantIdx, flash) {
-      var p = TX_PRESETS[tx.preset] || TX_PRESETS.bench;
-      tx.variant = Math.max(0, Math.min(2, variantIdx));
-      afterImgEl.src = p.files[tx.variant];
-      workBadge.textContent = "文本方案 " + (tx.variant + 1) + " · " + p.label;
-
-      for (var i = 0; i < 3; i++) {
-        if (thumbEls[i]) thumbEls[i].src = p.files[i];
-      }
-      document.querySelectorAll("[data-tx-var]").forEach(function (card) {
-        var active = parseInt(card.getAttribute("data-tx-var"), 10) === tx.variant;
-        card.classList.toggle("is-active", active);
-        card.setAttribute("aria-checked", active ? "true" : "false");
-      });
-      syncPresetChips();
-
-      if (flash) {
-        workFrame.classList.remove("is-shifting");
-        void workFrame.offsetWidth;
-        workFrame.classList.add("is-shifting");
-      }
-    }
-
-    function enterWorkspace() {
-      if (tx.phase === "rendering") return;
-      var matched = resolvePromptPreset(promptInput.value);
-      tx.preset = matched.key;
-      preloadPreset(tx.preset);
-
-      var runScan = function () {
-        tx.phase = "rendering";
-        studio.setAttribute("data-phase", "rendering");
-        scanText.textContent = "PowerPaint · 正在生成「" + TX_PRESETS[tx.preset].label + "」3 套候选…";
-        launchBtn.disabled = true;
-
-        var delay = prefersReduced ? 80 : 880;
-        setTimeout(function () {
-          tx.phase = "workspace";
-          studio.setAttribute("data-phase", "workspace");
-          composeView.hidden = true;
-          workspaceView.hidden = false;
-          backBtn.hidden = false;
-          barMeta.textContent = "提示词：" + (promptInput.value.trim() || TX_PRESETS[tx.preset].prompt);
-          launchBtn.disabled = false;
-
-          if (matched.customNote) {
-            matchHint.textContent = matched.customNote;
-            matchHint.hidden = false;
+      } else if (ms < 5150) {
+        // Beat 3: Floating prompt card opens -> typewriter types "把立牌换成露营帐篷"
+        phaseTextEl.textContent = "输入替换描述";
+        traceDraw = 1;
+        showMask = true;
+        cardOpen = true;
+        caretOn = true;
+        var uMove = easeInOutCubic(clamp01((ms - 2950) / 550));
+        curVis = true;
+        curPos = {
+          x: lerp(restAfterTrace.x, fieldRest.x, uMove),
+          y: lerp(restAfterTrace.y, fieldRest.y, uMove)
+        };
+        var uType = clamp01((ms - 3350) / 1500);
+        typedChars = Math.round(reel.prompt.length * uType);
+      } else if (ms < 6550) {
+        // Beat 4: Cursor glides down-right to button -> clicks -> "正在生成替换物件…" -> card fades back to canvas
+        traceDraw = 1;
+        showMask = true;
+        typedChars = reel.prompt.length;
+        var uGlide = easeInOutCubic(clamp01((ms - 5150) / 620));
+        curPos = {
+          x: lerp(fieldRest.x, btnPt.x, uGlide),
+          y: lerp(fieldRest.y, btnPt.y, uGlide)
+        };
+        if (ms < 6220) {
+          cardOpen = true;
+          curVis = true;
+          btnHover = ms >= 5650;
+          if (ms >= 5780) {
+            btnClicked = ms < 5960;
+            curPress = ms < 5940;
+            btnBusy = true;
+            btnLabel = "正在生成替换物件…";
+            phaseTextEl.textContent = "正在生成替换物件…";
+            if (lastClickedCycle !== cycleCount) {
+              lastClickedCycle = cycleCount;
+              clickRing.classList.remove("is-pop");
+              void clickRing.offsetWidth;
+              clickRing.classList.add("is-pop");
+            }
           } else {
-            matchHint.hidden = true;
+            phaseTextEl.textContent = "点击生成替换物件";
           }
-
-          renderWorkspace(0, false);
-          syncSteps();
-          animateWorkSweep(88, 12, 1150);
-        }, delay);
-      };
-
-      if (!tx.selected) {
-        setSelected(true, 50, 49);
-        setTimeout(runScan, prefersReduced ? 40 : 340);
+        } else {
+          // Card cleanly dissolves back to full canvas
+          cardOpen = false;
+          curVis = false;
+          phaseTextEl.textContent = "转回画布 · 准备渲染";
+        }
+      } else if (ms < 8750) {
+        // Beat 5: Glowing optical scan beam sweeps Right (100%) -> Left (0%), replacing billboard with tent!
+        phaseTextEl.textContent = "正在替换 · " + reel.label;
+        traceDraw = 1;
+        showMask = true;
+        var uScan = easeInOutCubic(clamp01((ms - 6550) / 2100));
+        scanRightPct = 100 - 100 * uScan;
+        // Soft fade-in at right edge and fade-out at left edge
+        var edgeFade = Math.min(1, uScan * 9, (1 - uScan) * 9);
+        beamOpacity = clamp01(edgeFade);
+      } else if (ms < 10650) {
+        // Beat 6: Clean finished result hold
+        phaseTextEl.textContent = "替换完成 · " + reel.label + " · 选区外 0 bit 改动";
+        scanRightPct = 0;
+        beamOpacity = 0;
       } else {
-        runScan();
+        // Seamless darkroom fade reset for next reel
+        phaseTextEl.textContent = "替换完成 · " + reel.label;
+        scanRightPct = 0;
+        var uFade = clamp01((ms - 10650) / 550);
+        veilOpacity = uFade < 0.5 ? uFade * 1.4 : (1 - uFade) * 1.4;
       }
+
+      // Apply DOM states (zero layout thrash)
+      if (tracePath) {
+        tracePath.style.strokeDashoffset = String((pathLen * (1 - traceDraw)).toFixed(1));
+        tracePath.style.opacity = traceDraw > 0.01 ? "1" : "0";
+      }
+      maskImgEl.classList.toggle("is-visible", showMask);
+      selWrap.style.clipPath = "inset(0 " + (100 - scanRightPct).toFixed(2) + "% 0 0)";
+      afterWrap.style.clipPath = "inset(0 0 0 " + scanRightPct.toFixed(2) + "%)";
+
+      beam.style.left = scanRightPct.toFixed(2) + "%";
+      beam.style.opacity = beamOpacity.toFixed(3);
+      resetVeil.style.opacity = veilOpacity.toFixed(3);
+
+      promptCard.classList.toggle("is-open", cardOpen);
+      typedEl.textContent = reel.prompt.slice(0, typedChars);
+      caretEl.classList.toggle("is-off", !caretOn);
+      genBtn.classList.toggle("is-hover", btnHover);
+      genBtn.classList.toggle("is-clicked", btnClicked);
+      genBtn.classList.toggle("is-busy", btnBusy);
+      genBtnText.textContent = btnLabel;
+
+      setCursorPx(curPos.x, curPos.y, curVis, curPress);
     }
 
-    function returnToCompose() {
-      if (tx.sweepRaf) {
-        cancelAnimationFrame(tx.sweepRaf);
-        tx.sweepRaf = null;
-      }
-      tx.phase = "compose";
-      studio.setAttribute("data-phase", "compose");
-      workspaceView.hidden = true;
-      composeView.hidden = false;
-      backBtn.hidden = true;
-      barMeta.textContent = "选区外 0 bit 改动";
-      syncSteps();
+    // Reduced motion: cleanly display finished tent state without animation loop
+    if (prefersReduced) {
+      setReel(0);
+      renderAt(9600);
+      return;
     }
 
-    /* Interactive click or drag-box selection on canvas */
-    var dragOrigin = null;
-    canvas.addEventListener("pointerdown", function (ev) {
-      if (tx.phase !== "compose") return;
-      var rect = canvas.getBoundingClientRect();
-      dragOrigin = {
-        x: Math.max(0, Math.min(rect.width, ev.clientX - rect.left)),
-        y: Math.max(0, Math.min(rect.height, ev.clientY - rect.top)),
-        rect: rect
-      };
-      canvas.setPointerCapture(ev.pointerId);
-    });
+    // Expose tiny test hook only for visual beat capture (read-only seek, zero UI clutter)
+    window.__seekTextCinema = function (ms, idx) {
+      if (typeof idx === "number") setReel(idx);
+      inView = false;
+      cycleCount += 1;
+      lastClickedCycle = -1;
+      renderAt(ms);
+    };
 
-    canvas.addEventListener("pointermove", function (ev) {
-      if (!dragOrigin) return;
-      var r = dragOrigin.rect;
-      var cx = Math.max(0, Math.min(r.width, ev.clientX - r.left));
-      var cy = Math.max(0, Math.min(r.height, ev.clientY - r.top));
-      var dx = Math.abs(cx - dragOrigin.x);
-      var dy = Math.abs(cy - dragOrigin.y);
-      if (dx > 8 || dy > 8) {
-        dragBox.classList.add("is-active");
-        dragBox.style.left = Math.min(dragOrigin.x, cx) + "px";
-        dragBox.style.top = Math.min(dragOrigin.y, cy) + "px";
-        dragBox.style.width = dx + "px";
-        dragBox.style.height = dy + "px";
-      }
-    });
-
-    function finishCanvasSelect(ev) {
-      if (!dragOrigin) return;
-      var r = dragOrigin.rect;
-      var cx = Math.max(0, Math.min(r.width, ev.clientX - r.left));
-      var cy = Math.max(0, Math.min(r.height, ev.clientY - r.top));
-      var midX = ((dragOrigin.x + cx) / 2 / Math.max(1, r.width)) * 100;
-      var midY = ((dragOrigin.y + cy) / 2 / Math.max(1, r.height)) * 100;
-      dragBox.classList.remove("is-active");
-      dragOrigin = null;
-      try { canvas.releasePointerCapture(ev.pointerId); } catch (_) {}
-      setSelected(true, midX, midY);
-      preloadPreset(tx.preset);
-    }
-    canvas.addEventListener("pointerup", finishCanvasSelect);
-    canvas.addEventListener("pointercancel", function () {
-      dragBox.classList.remove("is-active");
-      dragOrigin = null;
-    });
-    canvas.addEventListener("keydown", function (ev) {
-      if (ev.key === "Enter" || ev.key === " ") {
-        ev.preventDefault();
-        setSelected(true, 50, 49);
-      }
-    });
-
-    quickSelBtn.addEventListener("click", function () {
-      if (tx.selected) {
-        setSelected(false);
-      } else {
-        setSelected(true, 50, 49);
-        preloadPreset(tx.preset);
-      }
-    });
-
-    document.querySelectorAll("[data-tx-preset]").forEach(function (chip) {
-      chip.addEventListener("click", function () {
-        var k = chip.getAttribute("data-tx-preset");
-        if (!TX_PRESETS[k]) return;
-        tx.preset = k;
-        syncPresetChips();
-        typeIntoPrompt(TX_PRESETS[k].prompt);
-        preloadPreset(k);
-      });
-    });
-
-    promptInput.addEventListener("keydown", function (ev) {
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        enterWorkspace();
-      }
-    });
-
-    launchBtn.addEventListener("click", enterWorkspace);
-    backBtn.addEventListener("click", returnToCompose);
-
-    /* Workspace before/after wipe drag + keyboard + hold-to-peek */
-    function updateWorkWipeFromX(clientX) {
-      var rect = workFrame.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      setWorkWipe(((clientX - rect.left) / rect.width) * 100);
+    // Start from Beat 1 cleanly whenever #textEdit enters viewport
+    if ("IntersectionObserver" in window) {
+      var cinIo = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          var nowIn = entry.isIntersecting;
+          if (nowIn && !inView) {
+            cycleStart = performance.now();
+          }
+          inView = nowIn;
+        });
+      }, { threshold: 0.2 });
+      cinIo.observe(cinema);
     }
 
-    workFrame.addEventListener("pointerdown", function (ev) {
-      if (ev.target && ev.target.closest && ev.target.closest("button")) return;
-      if (tx.sweepRaf) { cancelAnimationFrame(tx.sweepRaf); tx.sweepRaf = null; }
-      tx.draggingWipe = true;
-      workFrame.classList.add("is-dragging");
-      workFrame.setPointerCapture(ev.pointerId);
-      updateWorkWipeFromX(ev.clientX);
-    });
-    workFrame.addEventListener("pointermove", function (ev) {
-      if (!tx.draggingWipe) return;
-      updateWorkWipeFromX(ev.clientX);
-    });
-    function endWorkDrag(ev) {
-      if (!tx.draggingWipe) return;
-      tx.draggingWipe = false;
-      workFrame.classList.remove("is-dragging");
-      try { workFrame.releasePointerCapture(ev.pointerId); } catch (_) {}
-    }
-    workFrame.addEventListener("pointerup", endWorkDrag);
-    workFrame.addEventListener("pointercancel", endWorkDrag);
-
-    workWipeLine.addEventListener("keydown", function (ev) {
-      if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
-        ev.preventDefault();
-        if (tx.sweepRaf) { cancelAnimationFrame(tx.sweepRaf); tx.sweepRaf = null; }
-        var step = ev.shiftKey ? 10 : 4;
-        setWorkWipe(tx.wipe + (ev.key === "ArrowRight" ? step : -step));
+    setReel(0);
+    function tickCinema(now) {
+      if (inView) {
+        var elapsed = now - cycleStart;
+        if (elapsed >= CYCLE_MS) {
+          cycleStart = now;
+          cycleCount += 1;
+          setReel(reelIdx + 1);
+          elapsed = 0;
+        }
+        renderAt(elapsed);
       }
-    });
-
-    function startTxPeek(ev) {
-      ev.stopPropagation();
-      holdPeek.classList.add("is-pressed");
-      workFrame.classList.add("is-peeking");
+      requestAnimationFrame(tickCinema);
     }
-    function endTxPeek() {
-      holdPeek.classList.remove("is-pressed");
-      workFrame.classList.remove("is-peeking");
-    }
-    holdPeek.addEventListener("pointerdown", startTxPeek);
-    holdPeek.addEventListener("pointerup", endTxPeek);
-    holdPeek.addEventListener("pointerleave", endTxPeek);
-    holdPeek.addEventListener("pointercancel", endTxPeek);
-
-    /* 3-variant switcher + 1/2/3 keyboard support inside workspace */
-    document.querySelectorAll("[data-tx-var]").forEach(function (card) {
-      card.addEventListener("click", function () {
-        var idx = parseInt(card.getAttribute("data-tx-var"), 10);
-        renderWorkspace(idx, true);
-      });
-    });
-
-    document.querySelectorAll("[data-tx-switch]").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        var k = btn.getAttribute("data-tx-switch");
-        if (!TX_PRESETS[k]) return;
-        tx.preset = k;
-        promptInput.value = TX_PRESETS[k].prompt;
-        barMeta.textContent = "提示词：" + TX_PRESETS[k].prompt;
-        matchHint.hidden = true;
-        renderWorkspace(0, true);
-        animateWorkSweep(86, 12, 900);
-      });
-    });
-
-    studio.addEventListener("keydown", function (ev) {
-      if (tx.phase !== "workspace") return;
-      if (ev.target && ev.target.matches && ev.target.matches("input,textarea")) return;
-      if (ev.key === "1" || ev.key === "2" || ev.key === "3") {
-        renderWorkspace(parseInt(ev.key, 10) - 1, true);
-      } else if (ev.key === "Escape") {
-        returnToCompose();
-      }
-    });
-
-    syncSteps();
-    syncPresetChips();
+    requestAnimationFrame(tickCinema);
   })();
 
   /* ── Photoshop Layer Simulator with Optical Sweep ── */
