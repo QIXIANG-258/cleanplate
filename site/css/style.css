@@ -17,14 +17,25 @@
 
   --amber: #FFB020;
   --amber-ink: #09090B;
-  --amber-soft: rgba(255, 176, 32, 0.14);
-  --amber-glow: rgba(255, 176, 32, 0.42);
-  --amber-text: #FFC24B;
+  --amber-soft: rgba(255, 176, 32, 0.12);
+  --amber-line: rgba(255, 176, 32, 0.48);
+  --amber-glow: rgba(255, 176, 32, 0.34);
+  --amber-glow-soft: rgba(255, 176, 32, 0.24);
+  --amber-text: #F7C96E;
 
-  --ps: #3B82F6;
-  --ps-ink: #FFFFFF;
-  --ps-soft: rgba(59, 130, 246, 0.16);
-  --ps-text: #93C5FD;
+  --word-muted: rgba(244, 244, 248, 0.45);
+  --word-hover: rgba(244, 244, 248, 0.84);
+  --word-sep: rgba(244, 244, 248, 0.24);
+
+  --thumb-active-border: rgba(244, 244, 248, 0.85);
+  --thumb-active-ring: rgba(244, 244, 248, 0.16);
+  --thumb-active-bg: rgba(244, 244, 248, 0.08);
+
+  --ps: #31A8FF;
+  --ps-soft: rgba(49, 168, 255, 0.12);
+  --ps-border: rgba(49, 168, 255, 0.30);
+  --ps-badge-fg: #E4E8F0;
+  --ps-text: #B8D9FA;
 
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-accordion: cubic-bezier(0.05, 0.61, 0.41, 0.95);
@@ -47,13 +58,24 @@
 
   --amber: #F59E0B;
   --amber-ink: #0B0B0D;
-  --amber-soft: rgba(245, 158, 11, 0.14);
-  --amber-glow: rgba(245, 158, 11, 0.35);
-  --amber-text: #B46300;
+  --amber-soft: rgba(245, 158, 11, 0.13);
+  --amber-line: rgba(180, 99, 0, 0.46);
+  --amber-glow: rgba(245, 158, 11, 0.26);
+  --amber-glow-soft: rgba(245, 158, 11, 0.20);
+  --amber-text: #A85C00;
+
+  --word-muted: rgba(18, 18, 22, 0.42);
+  --word-hover: rgba(18, 18, 22, 0.80);
+  --word-sep: rgba(18, 18, 22, 0.22);
+
+  --thumb-active-border: rgba(18, 18, 22, 0.82);
+  --thumb-active-ring: rgba(18, 18, 22, 0.14);
+  --thumb-active-bg: rgba(18, 18, 22, 0.06);
 
   --ps: #2563EB;
-  --ps-ink: #FFFFFF;
   --ps-soft: rgba(37, 99, 235, 0.10);
+  --ps-border: rgba(37, 99, 235, 0.28);
+  --ps-badge-fg: #13396C;
   --ps-text: #1D4ED8;
 }
 
@@ -221,12 +243,12 @@ a {
 .pill-ps {
   padding: 2px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(59, 130, 246, 0.42);
+  border: 1px solid var(--ps-border);
   background: var(--ps-soft);
   font-family: var(--font-mono);
   font-size: 11.5px;
-  font-weight: 700;
-  color: var(--ps-text);
+  font-weight: 600;
+  color: var(--ps-badge-fg);
   white-space: nowrap;
 }
 
@@ -305,40 +327,47 @@ a {
 
 .hero__title {
   margin: 0;
-  font-size: clamp(28px, 3.6vw, 44px);
-  font-weight: 800;
-  line-height: 1.24;
-  letter-spacing: -0.025em;
+  font-size: clamp(28px, 3.5vw, 44px);
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.02em;
 }
 
-/* cleanup.pictures-inspired clickable noun highlight chips inside H1 */
-.noun-chip {
+/* Baseline-aligned inline interactive words (no bulky pills crowding comma) */
+.hero-word-group {
   display: inline-flex;
-  align-items: center;
-  padding: 0 11px 2px;
-  margin: 0 2px;
-  border-radius: 10px;
-  border: 1px solid var(--border-hi);
-  background: var(--surface-2);
-  color: var(--text);
+  align-items: baseline;
+  gap: 0.2em;
+  margin: 0 0.16em 0 0.18em;
+}
+
+.word-sep {
+  font-weight: 400;
+  font-size: 0.72em;
+  color: var(--word-sep);
+  user-select: none;
+}
+
+.noun-word {
+  padding: 0 0.1em 0.05em;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 4px 4px 1px 1px;
+  background: transparent;
+  color: var(--word-muted);
   font: inherit;
-  font-weight: 800;
-  line-height: 1.16;
   cursor: pointer;
-  vertical-align: baseline;
-  transition: background 0.22s var(--ease-expo), color 0.22s, border-color 0.22s, transform 0.22s;
+  transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
 }
 
-.noun-chip:hover {
-  transform: translateY(-2px);
-  border-color: var(--amber);
+.noun-word:hover {
+  color: var(--word-hover);
 }
 
-.noun-chip.is-active {
-  background: var(--amber);
-  color: var(--amber-ink);
-  border-color: var(--amber);
-  box-shadow: 0 4px 20px var(--amber-glow);
+.noun-word.is-active {
+  color: var(--amber-text);
+  background: var(--amber-soft);
+  border-bottom-color: var(--amber);
 }
 
 .zero-phrase {
@@ -552,7 +581,7 @@ a {
   left: -1px;
   width: 2px;
   background: var(--amber);
-  box-shadow: 0 0 18px 2px var(--amber-glow);
+  box-shadow: 0 0 10px var(--amber-glow-soft);
 }
 
 .scan-beam::after {
@@ -561,8 +590,8 @@ a {
   top: 0;
   bottom: 0;
   left: 1px;
-  width: 56px;
-  background: linear-gradient(90deg, rgba(255, 176, 32, 0.20), transparent);
+  width: 34px;
+  background: linear-gradient(90deg, rgba(255, 176, 32, 0.10), transparent);
   pointer-events: none;
 }
 
@@ -571,10 +600,10 @@ a {
   top: 50%;
   left: 0;
   transform: translate(-50%, -50%);
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  border: 2px solid var(--amber);
+  border: 1.5px solid var(--amber);
   background: rgba(9, 9, 11, 0.88);
   backdrop-filter: blur(8px);
   color: var(--amber);
@@ -584,7 +613,7 @@ a {
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 800;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 12px var(--amber-glow-soft), 0 4px 14px rgba(0, 0, 0, 0.5);
   transition: transform 0.18s var(--ease-expo), background 0.18s;
 }
 
@@ -713,9 +742,10 @@ a {
 }
 
 .thumb-pick[aria-pressed="true"] {
-  border-color: var(--amber);
-  background: var(--amber-soft);
-  color: var(--amber-text);
+  border: 1.5px solid var(--thumb-active-border);
+  background: var(--thumb-active-bg);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--thumb-active-ring);
 }
 
 .thumb-pick img {
@@ -750,7 +780,8 @@ a {
   left: 3px;
   width: calc((100% - 6px) / 3);
   border-radius: 999px;
-  background: var(--amber);
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-line);
   transition: transform 0.34s var(--ease-expo);
   pointer-events: none;
 }
@@ -767,14 +798,15 @@ a {
   background: transparent;
   color: var(--text-2);
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition: color 0.22s;
 }
 
 .seg-opt[aria-pressed="true"] {
-  color: var(--amber-ink);
+  color: var(--amber-text);
+  font-weight: 700;
 }
 
 .dock-toggle {
@@ -788,13 +820,13 @@ a {
   color: var(--text-2);
   font-family: var(--font-mono);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   transition: border-color 0.18s, color 0.18s, background 0.18s;
 }
 
 .dock-toggle[aria-pressed="true"] {
-  border-color: var(--amber);
+  border-color: var(--amber-line);
   background: var(--amber-soft);
   color: var(--amber-text);
 }
@@ -1031,9 +1063,9 @@ a {
 /* ── SECTION 3: Animated 4-Tool Selection Micro-Stage ── */
 .sel-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.75fr);
+  grid-template-columns: minmax(0, 1.42fr) minmax(280px, 0.85fr);
   gap: 20px;
-  align-items: center;
+  align-items: stretch;
 }
 
 .sel-stage {
@@ -1042,6 +1074,7 @@ a {
   border: 1px solid var(--border-hi);
   overflow: hidden;
   aspect-ratio: 16 / 9;
+  height: 100%;
   background: #08080A;
 }
 
@@ -1133,14 +1166,17 @@ a {
 .tool-rail {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
+  height: 100%;
 }
 
 .tool-pill {
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 15px 16px;
+  padding: 14px 16px;
   border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -1195,13 +1231,17 @@ a {
   margin-top: 2px;
 }
 
-/* ── SECTION 4: Photoshop 2026 Live Layer Simulator (Blue Accent) ── */
+/* ── SECTION 4: Photoshop 2026 Live Layer Simulator (Cohesive Darkroom + subtle PS brand badge) ── */
 .ps-window {
   border-radius: 22px;
-  border: 1px solid rgba(59, 130, 246, 0.36);
+  border: 1px solid var(--border-hi);
   background: var(--surface);
   overflow: hidden;
-  box-shadow: 0 24px 70px -28px rgba(37, 99, 235, 0.24);
+  box-shadow: 0 24px 64px -28px rgba(0, 0, 0, 0.52);
+}
+
+[data-theme="light"] .ps-window {
+  box-shadow: 0 18px 48px -24px rgba(18, 18, 22, 0.14);
 }
 
 .ps-titlebar {
@@ -1222,6 +1262,10 @@ a {
   gap: 10px;
 }
 
+.ps-titlebar__meta {
+  color: var(--text-2);
+}
+
 .ps-icon {
   display: inline-flex;
   align-items: center;
@@ -1239,7 +1283,7 @@ a {
 
 .ps-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.65fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(270px, 0.72fr);
 }
 
 .ps-viewport {
@@ -1278,7 +1322,7 @@ a {
   clip-path: inset(0 0 0 100%);
 }
 
-/* Blue optical sweep flash on layer switch */
+/* Warm optical sweep flash on layer switch (cohesive with darkroom palette) */
 .ps-sweep-bar {
   position: absolute;
   top: 0;
@@ -1286,7 +1330,7 @@ a {
   left: -8%;
   width: 6%;
   z-index: 4;
-  background: linear-gradient(90deg, transparent, rgba(59, 130, 246, 0.72), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 176, 32, 0.58), transparent);
   pointer-events: none;
   opacity: 0;
 }
@@ -1306,6 +1350,11 @@ a {
   flex-direction: column;
   justify-content: space-between;
   gap: 16px;
+}
+
+.ps-sidebar__top {
+  display: flex;
+  flex-direction: column;
 }
 
 .ps-panel-label {
@@ -1338,13 +1387,12 @@ a {
 }
 
 .ps-layer-btn:hover {
-  border-color: rgba(59, 130, 246, 0.55);
+  border-color: var(--border-hi);
 }
 
 .ps-layer-btn.is-active {
-  border-color: var(--ps);
-  background: var(--ps-soft);
-  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.25);
+  border-color: var(--amber-line);
+  background: var(--amber-soft);
 }
 
 .ps-eye {
@@ -1360,14 +1408,14 @@ a {
 }
 
 .ps-layer-btn.is-active .ps-eye {
-  border-color: var(--ps);
-  color: var(--ps-text);
+  border-color: var(--amber-line);
+  color: var(--amber-text);
 }
 
 .ps-layer-name {
   display: block;
   font-size: 13.5px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .ps-layer-meta {
@@ -1377,17 +1425,58 @@ a {
   color: var(--text-3);
 }
 
+/* Read-only channel parameters block (fills right-column void meaningfully) */
+.ps-params {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ps-param-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.ps-param-row .mono {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ps-param-row .ps-param-hi {
+  color: var(--amber-text);
+}
+
 .ps-commit {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
   border-radius: 10px;
-  background: var(--ps);
-  color: var(--ps-ink);
+  border: 1px solid var(--border-hi);
+  background: var(--surface-2);
+  color: var(--text);
   font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 700;
+}
+
+.ps-commit__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ps-commit__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ps);
 }
 
 .ps-chips-bar {
@@ -1406,16 +1495,19 @@ a {
   border: 1px solid var(--border);
   background: var(--surface);
   font-size: 13.5px;
-  font-weight: 700;
+  font-weight: 600;
+  color: var(--text);
 }
 
-.ps-chip-card span {
+.ps-spec-badge {
   font-family: var(--font-mono);
   font-size: 11.5px;
-  padding: 2px 8px;
+  font-weight: 600;
+  padding: 3px 9px;
   border-radius: 999px;
   background: var(--ps-soft);
-  color: var(--ps-text);
+  border: 1px solid var(--ps-border);
+  color: var(--ps-badge-fg);
   white-space: nowrap;
 }
 
@@ -1502,19 +1594,24 @@ a {
 }
 
 .tag-cloud {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .mini-tag {
-  padding: 5px 11px;
-  border-radius: 999px;
+  padding: 10px 12px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   font-family: var(--font-mono);
   font-size: 12px;
+  font-weight: 600;
   color: var(--text-2);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Bottom Collapsible FAQ (keeps main page super light, cleanup.pictures pattern!) */

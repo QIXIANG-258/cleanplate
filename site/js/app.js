@@ -207,8 +207,8 @@
     document.querySelectorAll(".thumb-pick").forEach(function (btn) {
       btn.setAttribute("aria-pressed", btn.dataset.scene === state.scene ? "true" : "false");
     });
-    document.querySelectorAll(".noun-chip").forEach(function (chip) {
-      chip.classList.toggle("is-active", chip.dataset.nounScene === state.scene);
+    document.querySelectorAll(".noun-word").forEach(function (word) {
+      word.classList.toggle("is-active", word.dataset.nounScene === state.scene);
     });
     document.querySelectorAll(".seg-opt").forEach(function (btn) {
       btn.setAttribute("aria-pressed", btn.dataset.engine === state.engine ? "true" : "false");
@@ -297,9 +297,9 @@
     });
   });
 
-  document.querySelectorAll(".noun-chip").forEach(function (chip) {
-    chip.addEventListener("click", function () {
-      state.scene = chip.dataset.nounScene;
+  document.querySelectorAll(".noun-word").forEach(function (word) {
+    word.addEventListener("click", function () {
+      state.scene = word.dataset.nounScene;
       renderStage(true);
     });
   });

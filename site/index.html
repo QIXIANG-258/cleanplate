@@ -18,8 +18,8 @@
   <meta property="og:image" content="https://cleanplate.qxtime.dev/og-cover.png">
   <meta name="twitter:card" content="summary_large_image">
   <script src="js/init.js?v=bff6dc5ddf"></script>
-  <link rel="stylesheet" href="css/style.css?v=d2e550d5ea">
-  <script defer src="js/app.js?v=82dbb1e6a2"></script>
+  <link rel="stylesheet" href="css/style.css?v=fce91314b2">
+  <script defer src="js/app.js?v=baead21dc6"></script>
 </head>
 <body>
   <a class="skip-link" href="#stage">跳到实拍演示</a>
@@ -56,7 +56,7 @@
         <div class="hero__bar">
           <div class="hero__headline-wrap">
             <h1 class="hero__title">
-              抹去<button class="noun-chip is-active" type="button" data-noun-scene="meadow">立牌</button><button class="noun-chip" type="button" data-noun-scene="lane">电杆</button><button class="noun-chip" type="button" data-noun-scene="viaduct">车辆</button>，<span class="zero-phrase">选区外 <span class="zero-bit">0 bit</span> 改动</span>
+              抹去<span class="hero-word-group"><button class="noun-word is-active" type="button" data-noun-scene="meadow">立牌</button><span class="word-sep" aria-hidden="true">/</span><button class="noun-word" type="button" data-noun-scene="lane">电杆</button><span class="word-sep" aria-hidden="true">/</span><button class="noun-word" type="button" data-noun-scene="viaduct">车辆</button></span>，<span class="zero-phrase">选区外 <span class="zero-bit">0 bit</span> 改动</span>
             </h1>
             <div class="hero__micro">
               <span>16-bit ProPhoto RGB</span><span class="sep">·</span>
@@ -283,7 +283,7 @@
       <div class="wrap">
         <div class="band__top">
           <div>
-            <div class="band__kicker band__kicker--ps">PHOTOSHOP 2026 NATIVE PLUGIN</div>
+            <div class="band__kicker">PHOTOSHOP 2026 NATIVE PLUGIN</div>
             <h2 class="band__title">Photoshop 滤镜直调，新建图层无损回写</h2>
           </div>
           <span class="band__hint">点击右侧图层体验非破坏切换</span>
@@ -295,7 +295,7 @@
               <span class="ps-icon" aria-hidden="true">Ps</span>
               <span>滤镜 → CleanPlate → CleanPlate…</span>
             </div>
-            <span class="mono" style="color:var(--ps-text)">16-bit · ProPhoto RGB</span>
+            <span class="mono ps-titlebar__meta">16-bit · ProPhoto RGB</span>
           </div>
 
           <div class="ps-workspace">
@@ -310,7 +310,7 @@
             </div>
 
             <div class="ps-sidebar">
-              <div>
+              <div class="ps-sidebar__top">
                 <div class="ps-panel-label">图层 LAYERS</div>
                 <div class="ps-layers" role="group" aria-label="图层切换">
                   <button id="layerCleanBtn" class="ps-layer-btn is-active" type="button" aria-pressed="true">
@@ -328,20 +328,27 @@
                     </span>
                   </button>
                 </div>
+
+                <div class="ps-params" aria-label="回写参数">
+                  <div class="ps-param-row"><span>混合模式</span><span class="mono">正常</span></div>
+                  <div class="ps-param-row"><span>选区外改动</span><span class="mono ps-param-hi">0 bit</span></div>
+                  <div class="ps-param-row"><span>通道位深</span><span class="mono">16-bit TIFF</span></div>
+                  <div class="ps-param-row"><span>色彩空间</span><span class="mono">ProPhoto RGB</span></div>
+                </div>
               </div>
 
               <div class="ps-commit">
-                <span>应用回 PS</span>
-                <span>Ctrl+Enter</span>
+                <span class="ps-commit__label"><span class="ps-commit__dot" aria-hidden="true"></span>应用回 PS</span>
+                <span class="mono">Ctrl+Enter</span>
               </div>
             </div>
           </div>
         </div>
 
         <div class="ps-chips-bar">
-          <div class="ps-chip-card"><span>.8li + .8bf</span> 双模块新建图层，绝不覆盖原图</div>
-          <div class="ps-chip-card"><span>16-bit TIFF</span> 完整 ICC 透传，零 8-bit 断层</div>
-          <div class="ps-chip-card"><span>SDK 2027</span> 附 CMake 源码脚本，一键本地编译</div>
+          <div class="ps-chip-card"><span class="ps-spec-badge">.8li + .8bf</span> 双模块新建图层，绝不覆盖原图</div>
+          <div class="ps-chip-card"><span class="ps-spec-badge">16-bit TIFF</span> 完整 ICC 透传，零 8-bit 断层</div>
+          <div class="ps-chip-card"><span class="ps-spec-badge">SDK 2027</span> 附 CMake 源码脚本，一键本地编译</div>
         </div>
       </div>
     </section>
