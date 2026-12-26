@@ -18,8 +18,8 @@
   <meta property="og:image" content="https://cleanplate.qxtime.dev/og-cover.png">
   <meta name="twitter:card" content="summary_large_image">
   <script src="js/init.js?v=bff6dc5ddf"></script>
-  <link rel="stylesheet" href="css/style.css?v=e9f61ecfc3">
-  <script defer src="js/app.js?v=014738fe9c"></script>
+  <link rel="stylesheet" href="css/style.css?v=3fe183abb0">
+  <script defer src="js/app.js?v=bbd191ecd0"></script>
 </head>
 <body>
   <a class="skip-link" href="#selection">跳到主要内容</a>
@@ -39,6 +39,7 @@
           <a class="nav-link" href="#selection">选区工具</a>
           <a class="nav-link" href="#engines">修复模式</a>
           <a class="nav-link" href="#stageSection">前后效果</a>
+          <a class="nav-link" href="#textEdit">文本修改</a>
           <a class="nav-link" href="#photoshop">Photoshop</a>
         </div>
         <button id="themeToggle" class="btn-pill" type="button" aria-label="切换暗房与浅色主题">浅色</button>
@@ -269,12 +270,165 @@
       </div>
     </section>
 
-    <!-- STEP 04: Photoshop Integration -->
-    <section id="photoshop" class="band reveal" aria-label="第四步：Photoshop 原生滤镜">
+    <!-- STEP 04: Interactive Text-Guided Inpainting Studio (Select -> Type -> Workspace) -->
+    <section id="textEdit" class="band reveal" aria-label="第四步：文本局部修改演示">
       <div class="wrap">
         <div class="band__top">
           <div>
-            <div class="band__kicker">04 · PHOTOSHOP PLUGIN</div>
+            <div class="band__kicker">04 · TEXT-GUIDED EDIT</div>
+            <h2 class="band__title">圈选区域，输一句话局部替换</h2>
+          </div>
+          <span class="band__hint">点击或框选立牌 · 输词转入工作区</span>
+        </div>
+
+        <div id="txStudio" class="tx-studio" data-phase="compose" data-selected="false">
+          <div class="tx-bar">
+            <div class="tx-steps" aria-label="演示流程步骤">
+              <span id="txStep1" class="tx-step is-current"><span class="tx-step__num">1</span>圈选区域</span>
+              <span class="tx-step__arrow" aria-hidden="true">→</span>
+              <span id="txStep2" class="tx-step"><span class="tx-step__num">2</span>输入文本</span>
+              <span class="tx-step__arrow" aria-hidden="true">→</span>
+              <span id="txStep3" class="tx-step"><span class="tx-step__num">3</span>工作区对比</span>
+            </div>
+            <div class="tx-bar__right">
+              <span id="txBarMeta" class="mono tx-bar__meta">选区外 0 bit 改动</span>
+              <button id="txBackBtn" class="btn-pill" type="button" hidden>← 重新选区改词</button>
+            </div>
+          </div>
+
+          <!-- View A: Select Region & Type Prompt -->
+          <div id="txComposeView" class="tx-compose">
+            <div id="txCanvas" class="tx-canvas" tabindex="0" role="application" aria-label="在照片上点击或拖拽框选中央立牌">
+              <img class="tx-canvas__orig" src="assets/demos/meadow_orig.webp" alt="文本局部修改演示原片" width="1280" height="631" loading="lazy">
+              <img id="txMaskImg" class="tx-canvas__mask" src="assets/demos/meadow_mask.png" alt="立牌贴边选区" width="1280" height="631" loading="lazy">
+
+              <div id="txTargetGuide" class="tx-target-guide" aria-hidden="true">
+                <span class="tx-target-ring"></span>
+                <span class="tx-target-dot"></span>
+                <span class="tx-target-tip">点击或框选立牌</span>
+              </div>
+
+              <div id="txDragBox" class="tx-drag-box" aria-hidden="true"></div>
+              <div id="txRipple" class="tx-ripple" aria-hidden="true"></div>
+
+              <div id="txScanOverlay" class="tx-scan-overlay" aria-hidden="true">
+                <div class="tx-scan-line"></div>
+                <div class="tx-scan-pill">
+                  <span class="live-led"></span>
+                  <span id="txScanText">正在局部生成 3 套候选方案…</span>
+                </div>
+              </div>
+
+              <div class="tx-canvas-hud">
+                <span id="txSelBadge" class="hud-badge">未选区 · 点击或框选立牌</span>
+              </div>
+            </div>
+
+            <div class="tx-panel">
+              <div class="tx-panel__top">
+                <div class="tx-field-block">
+                  <div class="tx-field-head">
+                    <span class="tx-label">① 目标区域</span>
+                    <button id="txQuickSelectBtn" class="tx-inline-btn" type="button">一键选中立牌</button>
+                  </div>
+                  <div id="txSelCard" class="tx-sel-card">
+                    <span class="tx-sel-dot" aria-hidden="true"></span>
+                    <span id="txSelCardText">在左侧照片中点击或拖拽框选中央立牌</span>
+                  </div>
+                </div>
+
+                <div class="tx-field-block">
+                  <div class="tx-field-head">
+                    <label class="tx-label" for="txPromptInput">② 替换描述</label>
+                    <span class="mono tx-mode-tag">PowerPaint · P_obj</span>
+                  </div>
+                  <div class="tx-input-wrap">
+                    <input id="txPromptInput" class="tx-input" type="text" maxlength="80" autocomplete="off" spellcheck="false" value="把立牌换成木质长椅" placeholder="输入想替换的物体，如：木质长椅、露营帐篷、复古单车">
+                  </div>
+                  <div class="tx-chips" role="group" aria-label="实拍演示提示词">
+                    <button class="tx-chip is-active" type="button" data-tx-preset="bench">木质长椅</button>
+                    <button class="tx-chip" type="button" data-tx-preset="tent">露营帐篷</button>
+                    <button class="tx-chip" type="button" data-tx-preset="bicycle">复古单车</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="tx-panel__foot">
+                <button id="txLaunchBtn" class="btn-amber tx-launch" type="button">
+                  <span>生成并转入工作区</span>
+                  <span aria-hidden="true">→</span>
+                </button>
+                <p class="tx-footnote">一次输出 3 套候选，支持 1/2/3 键瞬切对比</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- View B: Darkroom Workspace (Before/After Wipe + 3-Variant Picker) -->
+          <div id="txWorkspaceView" class="tx-workspace" hidden>
+            <div id="txWorkFrame" class="tx-work-frame">
+              <img id="txAfterImg" class="stage-img stage-img--after" src="assets/demos/meadow_text_bench_1.webp" alt="文本局部替换后的工作区效果" width="1280" height="631" loading="lazy">
+              <div class="tx-work-orig-clip">
+                <img class="stage-img" src="assets/demos/meadow_orig.webp" alt="替换前的原始照片" width="1280" height="631" loading="lazy">
+              </div>
+
+              <div class="stage-top-hud">
+                <div class="hud-badge hud-badge--amber">
+                  <span class="live-led" aria-hidden="true"></span>
+                  <span id="txWorkBadge">文本方案 1 · 木质长椅</span>
+                </div>
+                <button id="txHoldPeekBtn" class="hold-peek-btn" type="button" aria-label="按住查看替换前原片">按住看原片</button>
+              </div>
+
+              <div id="txWipeLine" class="scan-beam" role="slider" tabindex="0" aria-label="拖动对比文本替换前后效果" aria-valuemin="0" aria-valuemax="100" aria-valuenow="14">
+                <div class="scan-knob" aria-hidden="true">◀▶</div>
+              </div>
+            </div>
+
+            <div class="tx-dock">
+              <div class="tx-variants" role="radiogroup" aria-label="切换 3 套候选方案">
+                <button class="tx-var-card is-active" type="button" role="radio" aria-checked="true" data-tx-var="0">
+                  <span class="tx-var-thumb-wrap">
+                    <img id="txThumb0" src="assets/demos/meadow_text_bench_1.webp" alt="候选方案 1" loading="lazy">
+                    <span class="tx-var-num">1</span>
+                  </span>
+                  <span class="tx-var-lbl">方案 1</span>
+                </button>
+                <button class="tx-var-card" type="button" role="radio" aria-checked="false" data-tx-var="1">
+                  <span class="tx-var-thumb-wrap">
+                    <img id="txThumb1" src="assets/demos/meadow_text_bench_2.webp" alt="候选方案 2" loading="lazy">
+                    <span class="tx-var-num">2</span>
+                  </span>
+                  <span class="tx-var-lbl">方案 2</span>
+                </button>
+                <button class="tx-var-card" type="button" role="radio" aria-checked="false" data-tx-var="2">
+                  <span class="tx-var-thumb-wrap">
+                    <img id="txThumb2" src="assets/demos/meadow_text_bench_3.webp" alt="候选方案 3" loading="lazy">
+                    <span class="tx-var-num">3</span>
+                  </span>
+                  <span class="tx-var-lbl">方案 3</span>
+                </button>
+              </div>
+
+              <div class="tx-dock-right">
+                <div class="tx-dock-presets" role="group" aria-label="工作区内快速切换文本">
+                  <button class="tx-chip is-active" type="button" data-tx-switch="bench">木质长椅</button>
+                  <button class="tx-chip" type="button" data-tx-switch="tent">露营帐篷</button>
+                  <button class="tx-chip" type="button" data-tx-switch="bicycle">复古单车</button>
+                </div>
+                <span id="txMatchHint" class="tx-match-hint" hidden></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 05: Photoshop Integration -->
+    <section id="photoshop" class="band reveal" aria-label="第五步：Photoshop 原生滤镜">
+      <div class="wrap">
+        <div class="band__top">
+          <div>
+            <div class="band__kicker">05 · PHOTOSHOP PLUGIN</div>
             <h2 class="band__title">接入 Photoshop，新建图层无损回写</h2>
           </div>
           <span class="band__hint">点击右侧图层对比原图</span>
@@ -344,12 +498,12 @@
       </div>
     </section>
 
-    <!-- STEP 05: Get & Try -->
-    <section id="start" class="band reveal" aria-label="第五步：下载或在线试用">
+    <!-- STEP 06: Get & Try -->
+    <section id="start" class="band reveal" aria-label="第六步：下载或在线试用">
       <div class="wrap">
         <div class="band__top">
           <div>
-            <div class="band__kicker">05 · GET CLEANPLATE</div>
+            <div class="band__kicker">06 · GET CLEANPLATE</div>
             <h2 class="band__title">下载离线版，或直接在线试用</h2>
           </div>
         </div>
